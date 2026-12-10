@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: WP Site Connector
+ * Plugin Name: Site Analytics & MCP Connector
  * Description: اتصال عمومی وردپرس به Google Analytics 4، Search Console و ابزارهای هوش مصنوعی از طریق MCP امن؛ امکانات فروش در صورت فعال بودن WooCommerce.
  * Version: 1.3.1
- * Author: WP Site Connector
+ * Author: Mohammad Amin Eskandari
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Text Domain: wp-site-connector
@@ -174,7 +174,7 @@ function epc11_add_privacy_policy_content() {
     $content .= '<p>If an administrator configures Google Analytics 4 or Google Search Console, the plugin communicates with Google OAuth and reporting APIs to exchange authorization tokens and retrieve the reports requested by the administrator. Google\'s privacy information is available at <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>';
     $content .= '<p>The MCP endpoint is disabled by default. If an administrator enables it and shares its Bearer token with an AI client, that client can request the site information allowed by the plugin\'s settings. Information returned to that client is then subject to the client provider\'s privacy practices.</p>';
 
-    wp_add_privacy_policy_content('WP Site Connector', wp_kses_post($content));
+    wp_add_privacy_policy_content('Site Analytics & MCP Connector', wp_kses_post($content));
 }
 add_action('admin_init', 'epc11_add_privacy_policy_content');
 
