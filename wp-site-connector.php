@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: WP Site Connector – Analytics & MCP
+ * Plugin Name: WP Site Connector
  * Description: اتصال عمومی وردپرس به Google Analytics 4، Search Console و ابزارهای هوش مصنوعی از طریق MCP امن؛ امکانات فروش در صورت فعال بودن WooCommerce.
- * Version: 1.3.0
+ * Version: 1.3.1
  * Author: WP Site Connector
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -13,7 +13,7 @@
 
 if (!defined('ABSPATH')) { exit; }
 
-define('EPC_VERSION', '1.3.0');
+define('EPC_VERSION', '1.3.1');
 define('EPC_FILE', __FILE__);
 define('EPC_DIR', plugin_dir_path(__FILE__));
 define('EPC_URL', plugin_dir_url(__FILE__));
@@ -63,6 +63,11 @@ final class WP_Site_Connector {
         $installed = get_option('epc_plugin_version', '');
         if ($installed === EPC_VERSION) { return; }
         $s = EPC_Security::settings();
+        // Earlier releases enabled visitor tracking by default. Require a fresh opt-in on upgrade.
+        if (version_compare($installed, '1.3.1', '<')) {
+            $s['track_events'] = '';
+            $s['track_attribution'] = '';
+        }
         // The removed marketplace integration is no longer used. Drop its stored secret,
         // but leave any historical marketplace database table untouched to avoid data loss.
         unset($s['torob_token_enc']);
@@ -124,8 +129,8 @@ final class WP_Site_Connector {
                 'mcp_private_read' => 0,
                 'mcp_token_hash' => '',
                 'mcp_allowed_origins' => '',
-                'track_events' => '1',
-                'track_attribution' => '1',
+                'track_events' => '',
+                'track_attribution' => '',
                 'selector_inquiry' => '',
                 'selector_call' => '',
                 'selector_whatsapp' => '',
@@ -150,3 +155,26 @@ final class WP_Site_Connector {
 register_activation_hook(__FILE__, array('WP_Site_Connector', 'activate'));
 register_deactivation_hook(__FILE__, array('WP_Site_Connector', 'deactivate'));
 add_action('plugins_loaded', array('WP_Site_Connector', 'instance'));
+
+// Declare compatibility with WP Consent API when it is installed.
+add_filter('wp_consent_api_registered_' . plugin_basename(__FILE__), '__return_true');
+
+/**
+ * Add a privacy policy suggestion describing the plugin's local data handling
+ * and the optional external Google and MCP integrations.
+ */
+function epc11_add_privacy_policy_content() {
+    if (!function_exists('wp_add_privacy_policy_content')) {
+        return;
+    }
+
+    $content = '<p>WP Site Connector keeps its analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the site\'s WP Consent API reports that the statistics category is allowed, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
+    $content .= '<p>The optional tracking feature uses the first-party cookies <code>epc_sid</code> and <code>epc_attribution</code>, which may remain in the visitor\'s browser for up to 30 days. If WooCommerce attribution is enabled, attribution values may also be stored in order metadata. Tracking is disabled by default and does not run unless a consent type is configured and the statistics category is allowed.</p>';
+    $content .= '<p>Event and attribution records are stored on this site and are not sent to the plugin author. The site owner is responsible for choosing an appropriate retention period and explaining this processing to visitors.</p>';
+    $content .= '<p>If an administrator configures Google Analytics 4 or Google Search Console, the plugin communicates with Google OAuth and reporting APIs to exchange authorization tokens and retrieve the reports requested by the administrator. Google\'s privacy information is available at <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>';
+    $content .= '<p>The MCP endpoint is disabled by default. If an administrator enables it and shares its Bearer token with an AI client, that client can request the site information allowed by the plugin\'s settings. Information returned to that client is then subject to the client provider\'s privacy practices.</p>';
+
+    wp_add_privacy_policy_content('WP Site Connector', wp_kses_post($content));
+}
+add_action('admin_init', 'epc11_add_privacy_policy_content');
+
