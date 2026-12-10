@@ -1,0 +1,14 @@
+.DS_Store
+Thumbs.db
+*.log
+*.sql
+.env
+.env.*
+!.env.example
+/vendor/
+/node_modules/
+.phpunit.cache/
+.phpcs-cache
+.phpstan-cache
+.idea/
+.vscode/

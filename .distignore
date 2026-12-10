@@ -1,0 +1,8 @@
+.git
+.github
+.gitignore
+.distignore
+CONTRIBUTING.md
+SECURITY.md
+CHANGELOG.md
+docs/ARCHITECTURE.md
