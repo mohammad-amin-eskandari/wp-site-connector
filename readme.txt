@@ -9,9 +9,9 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 اتصال GA4 و Search Console، خروجی گزارش‌های سایت و ارائهٔ امن داده‌ها به ابزارهای هوش مصنوعی از طریق MCP.
 
-Site Analytics & MCP Connector helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
-
 == Description ==
+
+Site Analytics & MCP Connector helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
 
 * Connect Google Analytics 4 and Google Search Console using administrator-configured OAuth 2.0 credentials and read-only scopes.
 * Export analytics, search performance, and optional WooCommerce reports as ZIP, CSV, and JSON.
