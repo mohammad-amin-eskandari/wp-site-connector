@@ -17,6 +17,17 @@
       return (c === 'x' ? r : (r & 3 | 8)).toString(16);
     });
   }
+  var consentAllowed = true;
+  document.addEventListener('wp_listen_for_consent_change', function (event) {
+    var changes = event && event.detail ? event.detail : {};
+    if (!Object.prototype.hasOwnProperty.call(changes, 'statistics')) return;
+    consentAllowed = changes.statistics === 'allow';
+    if (!consentAllowed) {
+      cookieSet('epc_sid', '', -1);
+      cookieSet('epc_attribution', '', -1);
+    }
+  });
+
   var sessionId = cookieGet('epc_sid');
   if (!sessionId) { sessionId = randomId(); cookieSet('epc_sid', sessionId, 30); }
 
@@ -67,7 +78,7 @@
     return 0;
   }
   function send(type) {
-    if (!type || !EPC_TRACK.endpoint) return;
+    if (!consentAllowed || !type || !EPC_TRACK.endpoint) return;
     var payload = {
       event_type: type,
       page_path: location.pathname,
