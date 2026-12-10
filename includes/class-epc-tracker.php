@@ -15,9 +15,9 @@ class EPC_Tracker {
         if (is_admin()) { return; }
         $s = EPC_Security::settings();
         if (empty($s['track_events']) && empty($s['track_attribution'])) { return; }
-        // Fail closed: never start visitor analytics without an active consent type and statistics permission.
-        if (!function_exists('wp_get_consent_type') || !wp_get_consent_type()) { return; }
-        if (!function_exists('wp_has_consent') || !wp_has_consent('statistics')) { return; }
+        // Require WP Consent API. The front-end script checks visitor consent and supports
+        // consent managers that define the consent type dynamically in JavaScript.
+        if (!function_exists('wp_has_consent')) { return; }
         wp_enqueue_script('epc-tracking', EPC_URL . 'assets/tracking.js', array('wp-consent-api'), EPC_VERSION, true);
         wp_localize_script('epc-tracking', 'EPC_TRACK', array(
             'endpoint' => esc_url_raw(rest_url(EPC_REST_NS . '/event')),
@@ -50,6 +50,11 @@ class EPC_Tracker {
         $path = substr(sanitize_text_field($path), 0, 900);
         $sid = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $request->get_param('session_id'));
         $sid = substr($sid, 0, 64);
+        $cookie_sid = isset($_COOKIE['epc_sid']) ? preg_replace('/[^a-zA-Z0-9_-]/', '', (string) wp_unslash($_COOKIE['epc_sid'])) : '';
+        $cookie_sid = substr($cookie_sid, 0, 64);
+        if (!$sid || !$cookie_sid || !hash_equals($cookie_sid, $sid)) {
+            return new WP_Error('epc_consent_required', 'رضایت آمار یا شناسه نشست معتبر وجود ندارد.', array('status' => 403));
+        }
         $product_id = absint($request->get_param('product_id'));
         $utm = array();
         foreach (array('utm_source','utm_medium','utm_campaign') as $key) { $utm[$key] = substr(sanitize_text_field((string) $request->get_param($key)), 0, 190); }
