@@ -17,7 +17,9 @@
       return (c === 'x' ? r : (r & 3 | 8)).toString(16);
     });
   }
-  var consentAllowed = true;
+  // Re-check client-side consent as well, so cached pages cannot bypass the visitor's choice.
+  var consentAllowed = typeof window.wp_has_consent === 'function' && window.wp_has_consent('statistics');
+  if (!consentAllowed) return;
   document.addEventListener('wp_listen_for_consent_change', function (event) {
     var changes = event && event.detail ? event.detail : {};
     if (!Object.prototype.hasOwnProperty.call(changes, 'statistics')) return;
