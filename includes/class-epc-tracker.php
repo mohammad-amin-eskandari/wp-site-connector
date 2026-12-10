@@ -15,6 +15,9 @@ class EPC_Tracker {
         if (is_admin()) { return; }
         $s = EPC_Security::settings();
         if (empty($s['track_events']) && empty($s['track_attribution'])) { return; }
+        // Fail closed: never start visitor analytics without an active consent type and statistics permission.
+        if (!function_exists('wp_get_consent_type') || !wp_get_consent_type()) { return; }
+        if (!function_exists('wp_has_consent') || !wp_has_consent('statistics')) { return; }
         wp_enqueue_script('epc-tracking', EPC_URL . 'assets/tracking.js', array(), EPC_VERSION, true);
         wp_localize_script('epc-tracking', 'EPC_TRACK', array(
             'endpoint' => esc_url_raw(rest_url(EPC_REST_NS . '/event')),
