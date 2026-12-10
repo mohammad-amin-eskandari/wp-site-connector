@@ -167,7 +167,15 @@ class EPC_Admin {
                 </div>
 
                 <hr>
-                <h2>۲. درگاه MCP برای هوش مصنوعی و ایجنت‌ها</h2>
+                <h2>۲. رهگیری رویدادها و انتساب ورودی</h2>
+                <p class="description">این دو قابلیت به‌صورت پیش‌فرض خاموش هستند. برای اجرا، باید یک سامانه مدیریت رضایت سازگار با <a href="https://wordpress.org/plugins/wp-consent-api/" target="_blank" rel="noopener noreferrer">WP Consent API</a> فعال باشد، نوع رضایت سایت تعیین شده باشد و دسته «statistics» برای بازدیدکننده مجاز باشد. در نبود رضایت معتبر، کد رهگیری اجرا نمی‌شود.</p>
+                <div class="epc-check-grid">
+                    <label><input type="checkbox" name="track_events" value="1" <?php checked(!empty($s['track_events'])); ?>> فعال‌سازی ثبت رویدادهای سایت (تماس، استعلام، واتساپ و فرم)</label>
+                    <label><input type="checkbox" name="track_attribution" value="1" <?php checked(!empty($s['track_attribution'])); ?>> فعال‌سازی انتساب ورودی (UTM، مسیر ورود و دامنه ارجاع‌دهنده)</label>
+                </div>
+
+                <hr>
+                <h2>۳. درگاه MCP برای هوش مصنوعی و ایجنت‌ها</h2>
                 <p class="description">برای اتصال MCP، endpoint و توکن Bearer را به کلاینت بدهید. توکن را داخل URL نگذارید و فقط به ایجنت‌هایی بدهید که به آن‌ها اعتماد دارید.</p>
                 <div class="epc-check-grid">
                     <label><input type="checkbox" name="mcp_enabled" value="1" <?php checked(!empty($s['mcp_enabled'])); ?>> فعال‌بودن درگاه MCP</label>
@@ -179,7 +187,7 @@ class EPC_Admin {
             </form>
 
             <div class="epc-panel epc-mcp-panel">
-                <h2>۳. آدرس MCP و توکن اتصال</h2>
+                <h2>۴. آدرس MCP و توکن اتصال</h2>
                 <div class="epc-callback"><strong>MCP Endpoint</strong><code><?php echo esc_html($mcp_endpoint); ?></code><button type="button" class="button epc-copy" data-copy="<?php echo esc_attr($mcp_endpoint); ?>">کپی آدرس</button></div>
                 <p><strong>روش احراز هویت:</strong> <code>Authorization: Bearer YOUR_MCP_TOKEN</code></p>
                 <?php if ($mcp_token_new) : ?>
@@ -196,7 +204,7 @@ class EPC_Admin {
             </div>
 
             <div class="epc-panel">
-                <h2>۴. اتصال و آزمایش Google</h2>
+                <h2>۵. اتصال و آزمایش Google</h2>
                 <div class="epc-actions">
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                         <input type="hidden" name="action" value="epc_google_connect"><?php wp_nonce_field('epc_google_connect'); ?>
@@ -210,7 +218,7 @@ class EPC_Admin {
             </div>
 
             <div class="epc-panel epc-export-panel">
-                <h2>۵. تهیه گزارش مخصوص ChatGPT</h2>
+                <h2>۶. تهیه گزارش مخصوص ChatGPT</h2>
                 <p>گزارش ZIP شامل CSV و JSON برای داده‌های GA4، Search Console و رویدادهای سایت ساخته می‌شود؛ در صورت فعال‌بودن WooCommerce، گزارش فروش نیز به آن اضافه می‌شود. اطلاعات شخصی مشتریان در خروجی قرار نمی‌گیرد.</p>
                 <div class="epc-export-controls"><label for="epc-days"><strong>بازه گزارش</strong><select id="epc-days"><option value="365" selected>۳۶۵ روز کامل اخیر (تا دیروز)</option><option value="90">۹۰ روز</option><option value="30">۳۰ روز</option><option value="7">۷ روز</option></select></label><button type="button" class="button button-primary button-hero" id="epc-export-start">ساخت گزارش ZIP</button></div>
                 <div id="epc-export-status" class="epc-export-status" hidden>
@@ -224,7 +232,7 @@ class EPC_Admin {
             </div>
 
             <div class="epc-panel">
-                <h2>۶. آخرین فعالیت‌ها</h2>
+                <h2>۷. آخرین فعالیت‌ها</h2>
                 <?php if ($logs) : ?>
                 <table class="widefat striped epc-log-table"><thead><tr><th>زمان (UTC)</th><th>منبع</th><th>وضعیت</th><th>پیام</th></tr></thead><tbody>
                 <?php foreach ($logs as $log) : ?><tr><td><?php echo esc_html($log['created_at']); ?></td><td><?php echo esc_html($log['source']); ?></td><td><?php echo esc_html($log['status']); ?></td><td><?php echo esc_html($log['message']); ?></td></tr><?php endforeach; ?>
