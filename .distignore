@@ -2,7 +2,12 @@
 .github
 .gitignore
 .distignore
+README.md
+README_EN.md
+README_FA.md
+GITHUB_ABOUT_FA.md
 CONTRIBUTING.md
 SECURITY.md
 CHANGELOG.md
-docs/ARCHITECTURE.md
+CHANGELOG_FA.md
+docs/
