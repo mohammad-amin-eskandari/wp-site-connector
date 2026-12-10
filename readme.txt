@@ -7,7 +7,7 @@ Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-اتصال GA4 و Search Console، خروجی گزارش‌های سایت و ارائهٔ امن داده‌ها به ابزارهای هوش مصنوعی از طریق MCP.
+اتصال GA4، سرچ کنسول و MCP امن برای گزارش و داده‌های سایت.
 
 == Description ==
 
