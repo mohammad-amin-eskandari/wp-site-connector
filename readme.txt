@@ -25,7 +25,7 @@ Visitor event tracking and attribution are disabled by default. When enabled, th
 
 == Installation ==
 
-1. Upload the wp-site-connector folder to the /wp-content/plugins/ directory, or install the ZIP through the WordPress Plugins screen.
+1. Upload the site-analytics-mcp-connector folder to the /wp-content/plugins/ directory, or install the ZIP through the WordPress Plugins screen.
 2. Activate Site Analytics & MCP Connector from the Plugins screen.
 3. Open Settings → Site Connector.
 4. To connect Google services, enter your Google OAuth Client ID and Client Secret, save the settings, and complete the Google authorization flow.
@@ -86,7 +86,7 @@ The optional MCP endpoint runs on the site's own WordPress REST API. When the ad
 == Changelog ==
 
 = 1.3.1 =
-* Renamed the public plugin title to WP Site Connector.
+* Renamed the public plugin title to Site Analytics & MCP Connector.
 * Disabled visitor event tracking and attribution by default.
 * Require a configured WP Consent API consent type and allowed statistics consent before tracking.
 * Stop tracking and remove first-party tracking cookies when statistics consent is withdrawn.
