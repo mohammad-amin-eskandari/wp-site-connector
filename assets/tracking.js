@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  if (!window.EPC_TRACK) return;
+  if (!window.SCA_MCP_TRACK) return;
 
   function cookieGet(name) {
     var match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
@@ -40,7 +40,7 @@
   if (!sessionId) { sessionId = randomId(); cookieSet('epc_sid', sessionId, 30); }
 
   attr = { session_id: sessionId, utm_source: '', utm_medium: '', utm_campaign: '', landing_path: location.pathname, referrer_host: '' };
-  if (EPC_TRACK.attribution) {
+  if (SCA_MCP_TRACK.attribution) {
     var existing = {};
     try { existing = JSON.parse(cookieGet('epc_attribution') || '{}') || {}; } catch (e) { existing = {}; }
     var params = new URLSearchParams(location.search);
@@ -103,7 +103,7 @@
     return 0;
   }
   function send(type) {
-    if (!consentAllowed || !EPC_TRACK.enabled || !type || !EPC_TRACK.endpoint) return;
+    if (!consentAllowed || !SCA_MCP_TRACK.enabled || !type || !SCA_MCP_TRACK.endpoint) return;
     var payload = {
       event_type: type,
       page_path: location.pathname,
@@ -115,7 +115,7 @@
       referrer_host: attr.referrer_host
     };
     try {
-      fetch(EPC_TRACK.endpoint, {
+      fetch(SCA_MCP_TRACK.endpoint, {
         method: 'POST', credentials: 'same-origin', keepalive: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -127,10 +127,10 @@
     if (!el) return;
     var type = el.getAttribute('data-epc-event') || '';
     var href = (el.getAttribute('href') || '').toLowerCase();
-    if (!type && (href.indexOf('tel:') === 0 || matches(el, EPC_TRACK.selectors && EPC_TRACK.selectors.call))) type = 'call_click';
-    if (!type && (href.indexOf('wa.me') !== -1 || href.indexOf('whatsapp') !== -1 || matches(el, EPC_TRACK.selectors && EPC_TRACK.selectors.whatsapp))) type = 'whatsapp_click';
-    if (!type && (matches(el, EPC_TRACK.selectors && EPC_TRACK.selectors.joinchat) || matches(el, '.joinchat__button'))) type = 'joinchat_click';
-    if (!type && matches(el, EPC_TRACK.selectors && EPC_TRACK.selectors.inquiry)) type = 'price_inquiry_click';
+    if (!type && (href.indexOf('tel:') === 0 || matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.call))) type = 'call_click';
+    if (!type && (href.indexOf('wa.me') !== -1 || href.indexOf('whatsapp') !== -1 || matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.whatsapp))) type = 'whatsapp_click';
+    if (!type && (matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.joinchat) || matches(el, '.joinchat__button'))) type = 'joinchat_click';
+    if (!type && matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.inquiry)) type = 'price_inquiry_click';
     if (type === 'call' || type === 'phone') type = 'call_click';
     if (type === 'inquiry' || type === 'price_inquiry') type = 'price_inquiry_click';
     if (type === 'whatsapp') type = 'whatsapp_click';
@@ -139,6 +139,6 @@
   }, true);
 
   document.addEventListener('submit', function (event) {
-    if (event.target && event.target.tagName === 'FORM' && (matches(event.target, EPC_TRACK.selectors && EPC_TRACK.selectors.form) || event.target.getAttribute('data-epc-event') === 'form_submit_attempt')) send('form_submit_attempt');
+    if (event.target && event.target.tagName === 'FORM' && (matches(event.target, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.form) || event.target.getAttribute('data-epc-event') === 'form_submit_attempt')) send('form_submit_attempt');
   }, true);
 })();

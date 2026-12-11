@@ -1,7 +1,7 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-class EPC_Security {
+class SCA_MCP_Security {
     public static function key() {
         $base = (defined('AUTH_KEY') ? AUTH_KEY : wp_salt('auth')) . '|' . (defined('SECURE_AUTH_KEY') ? SECURE_AUTH_KEY : wp_salt('secure_auth')) . '|' . wp_salt('nonce');
         return hash('sha256', $base, true);
@@ -27,7 +27,7 @@ class EPC_Security {
     }
 
     public static function settings() {
-        $settings = get_option(EPC_OPTION, array());
+        $settings = get_option(SCA_MCP_OPTION, array());
         return is_array($settings) ? $settings : array();
     }
 
@@ -48,7 +48,7 @@ class EPC_Security {
     }
 
     public static function redirect_notice($message, $type = 'success') {
-        $url = add_query_arg(array('page' => EPC_ADMIN_PAGE, 'epc_notice' => rawurlencode($message), 'epc_notice_type' => sanitize_key($type)), admin_url('options-general.php'));
+        $url = add_query_arg(array('page' => SCA_MCP_ADMIN_PAGE, 'epc_notice' => rawurlencode($message), 'epc_notice_type' => sanitize_key($type)), admin_url('options-general.php'));
         wp_safe_redirect($url);
         exit;
     }

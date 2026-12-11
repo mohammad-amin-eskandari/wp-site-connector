@@ -1,10 +1,10 @@
-=== Site Analytics & MCP Connector ===
+=== Site Connector – Analytics & MCP ===
 Contributors: mohammadamineskandari
 Tags: analytics, google-analytics, search-console, mcp, woocommerce
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 == Description ==
 
-Site Analytics & MCP Connector helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
+Site Connector – Analytics & MCP helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
 
 * Connect Google Analytics 4 and Google Search Console using administrator-configured OAuth 2.0 credentials and read-only scopes.
 * Export analytics, search performance, and optional WooCommerce reports as ZIP, CSV, and JSON.
@@ -27,7 +27,7 @@ Visitor event tracking and attribution are disabled by default. When enabled, th
 == Installation ==
 
 1. Upload the site-analytics-mcp-connector folder to the /wp-content/plugins/ directory, or install the ZIP through the WordPress Plugins screen.
-2. Activate Site Analytics & MCP Connector from the Plugins screen.
+2. Activate Site Connector – Analytics & MCP from the Plugins screen.
 3. Open Settings → Site Connector.
 4. To connect Google services, enter your Google OAuth Client ID and Client Secret, save the settings, and complete the Google authorization flow.
 5. To use MCP, enable the endpoint, generate a Bearer token, and configure a compatible MCP client with the endpoint and token.
@@ -41,7 +41,7 @@ WooCommerce is required only for product and order reporting and order attributi
 
 No. Event tracking and attribution are disabled by default. An administrator must enable them, and the site must have a configured WP Consent API consent type that allows the visitor's statistics category.
 
-= Does Site Analytics & MCP Connector display a cookie banner? =
+= Does Site Connector – Analytics & MCP display a cookie banner? =
 
 No. It reads consent from WP Consent API. Install and configure a compatible consent-management plugin to collect and manage visitor choices. If the consent manager defines its consent type in JavaScript, tracking waits for the API's consent-type-defined event.
 
@@ -86,8 +86,11 @@ The optional MCP endpoint runs on the site's own WordPress REST API. When the ad
 
 == Changelog ==
 
-= 1.3.1 =
-* Renamed the public plugin title to Site Analytics & MCP Connector.
+= 1.3.2 =
+* Fixed PHP symbol collisions with the legacy Electropas Connector by using plugin-specific class, constant, and localized JavaScript names.
+
+= 1.3.2 =
+* Renamed the public plugin title to Site Connector – Analytics & MCP.
 * Disabled visitor event tracking and attribution by default.
 * Require a configured WP Consent API consent type and allowed statistics consent before tracking.
 * Stop tracking and remove first-party tracking cookies when statistics consent is withdrawn.
@@ -96,5 +99,5 @@ The optional MCP endpoint runs on the site's own WordPress REST API. When the ad
 
 == Upgrade Notice ==
 
-= 1.3.1 =
+= 1.3.2 =
 Visitor tracking is now disabled by default and requires valid statistics consent through WP Consent API.

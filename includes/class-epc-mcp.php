@@ -2,12 +2,12 @@
 if (!defined('ABSPATH')) { exit; }
 
 /**
- * Read-mostly Model Context Protocol endpoint for WP Site Connector.
+ * Read-mostly Model Context Protocol endpoint for Site Connector – Analytics & MCP.
  * Uses the MCP Streamable HTTP JSON-RPC POST transport (legacy-compatible
  * protocol negotiation, no session state). All access requires a dedicated
  * bearer token created by a site administrator.
  */
-class EPC_MCP {
+class SCA_MCP_Server {
     private $google;
 
     public function __construct($google) {
@@ -22,13 +22,13 @@ class EPC_MCP {
             'callback' => array($this, 'handle_request'),
             'permission_callback' => array($this, 'authorize_request'),
         );
-        register_rest_route(EPC_MCP_REST_NS, '/mcp', $route);
+        register_rest_route(SCA_MCP_REST_NS, '/mcp', $route);
         // Keep the previous endpoint available so existing MCP clients continue working.
-        register_rest_route(EPC_MCP_LEGACY_REST_NS, '/mcp', $route);
+        register_rest_route(SCA_MCP_LEGACY_REST_NS, '/mcp', $route);
     }
 
     private function config() {
-        $s = EPC_Security::settings();
+        $s = SCA_MCP_Security::settings();
         return array(
             'enabled' => !empty($s['mcp_enabled']),
             'write_enabled' => !empty($s['mcp_write_enabled']),
@@ -90,7 +90,7 @@ class EPC_MCP {
 
     public function cors_headers($served, $result, $request, $server) {
         $route = (string) $request->get_route();
-        if (strpos($route, '/' . EPC_MCP_REST_NS . '/mcp') !== 0 && strpos($route, '/' . EPC_MCP_LEGACY_REST_NS . '/mcp') !== 0) { return $served; }
+        if (strpos($route, '/' . SCA_MCP_REST_NS . '/mcp') !== 0 && strpos($route, '/' . SCA_MCP_LEGACY_REST_NS . '/mcp') !== 0) { return $served; }
         $origin = $request->get_header('origin');
         if ($origin && $this->origin_is_allowed($origin)) {
             header('Access-Control-Allow-Origin: ' . esc_url_raw($origin));
@@ -143,8 +143,8 @@ class EPC_MCP {
             $result = array(
                 'protocolVersion' => $version,
                 'capabilities' => array('tools' => array('listChanged' => false), 'resources' => array('subscribe' => false, 'listChanged' => false)),
-                'serverInfo' => array('name' => 'wp-site-connector', 'version' => EPC_VERSION),
-                'instructions' => 'WP Site Connector provides authenticated, read-mostly access to public WordPress content, GA4, Search Console, and aggregate site events. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
+                'serverInfo' => array('name' => 'wp-site-connector', 'version' => SCA_MCP_VERSION),
+                'instructions' => 'Site Connector – Analytics & MCP provides authenticated, read-mostly access to public WordPress content, GA4, Search Console, and aggregate site events. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
             );
             return $this->response(array('jsonrpc' => '2.0', 'id' => $id, 'result' => $result));
         }
@@ -243,7 +243,7 @@ class EPC_MCP {
                 case 'woocommerce_update_product_content': return $this->tool_success($this->update_product_content($args));
             }
         } catch (Throwable $e) {
-            EPC_Security::log('mcp', 'error', 'Unhandled MCP tool error in ' . sanitize_key($name) . ': ' . $e->getMessage());
+            SCA_MCP_Security::log('mcp', 'error', 'Unhandled MCP tool error in ' . sanitize_key($name) . ': ' . $e->getMessage());
             return $this->tool_error('خطای داخلی هنگام اجرای ابزار. جزئیات فنی فقط در گزارش مدیریتی ثبت شد.');
         }
         return $this->tool_error('ابزار پیاده‌سازی نشده است.');
@@ -269,7 +269,7 @@ class EPC_MCP {
             'php_version' => PHP_VERSION,
             'theme' => array('name' => $theme->get('Name'), 'version' => $theme->get('Version')),
             'woocommerce' => array('active' => class_exists('WooCommerce'), 'version' => defined('WC_VERSION') ? WC_VERSION : null),
-            'google' => array('oauth_connected' => $this->google->is_connected(), 'ga4_property_configured' => !empty(EPC_Security::settings()['ga4_property_id']), 'search_console_property_configured' => !empty(EPC_Security::settings()['gsc_site_url'])),
+            'google' => array('oauth_connected' => $this->google->is_connected(), 'ga4_property_configured' => !empty(SCA_MCP_Security::settings()['ga4_property_id']), 'search_console_property_configured' => !empty(SCA_MCP_Security::settings()['gsc_site_url'])),
             'mcp' => array('read_enabled' => $cfg['enabled'], 'draft_private_read_enabled' => $cfg['private_read'], 'content_write_enabled' => $cfg['write_enabled']),
             'public_post_types' => $types,
             'personal_data_policy' => 'Customer names, emails, phone numbers, postal addresses, IP addresses, password hashes, raw WordPress options and plugin secrets are not exposed by MCP tools.',
@@ -486,7 +486,7 @@ class EPC_MCP {
         $limit = $this->bounded_int(isset($args['limit']) ? $args['limit'] : 100, 100, 1, 250);
         $data = $this->google->run_ga4_report($dimensions, $metrics, $range['from'], $range['to'], $limit);
         if (is_wp_error($data)) { return array('error' => $data->get_error_message(), 'source' => 'ga4'); }
-        return array('source' => 'ga4', 'property_id' => isset(EPC_Security::settings()['ga4_property_id']) ? EPC_Security::settings()['ga4_property_id'] : '', 'date_from' => $range['from'], 'date_to' => $range['to'], 'dimensions' => $dimensions, 'metrics' => $metrics, 'rows' => $data['rows'], 'metadata' => $data['metadata']);
+        return array('source' => 'ga4', 'property_id' => isset(SCA_MCP_Security::settings()['ga4_property_id']) ? SCA_MCP_Security::settings()['ga4_property_id'] : '', 'date_from' => $range['from'], 'date_to' => $range['to'], 'dimensions' => $dimensions, 'metrics' => $metrics, 'rows' => $data['rows'], 'metadata' => $data['metadata']);
     }
 
     private function gsc_report($args) {
@@ -498,7 +498,7 @@ class EPC_MCP {
         $limit = $this->bounded_int(isset($args['limit']) ? $args['limit'] : 100, 100, 1, 250);
         $data = $this->google->run_gsc_query($dimensions, $range['from'], $range['to'], $limit);
         if (is_wp_error($data)) { return array('error' => $data->get_error_message(), 'source' => 'search_console'); }
-        $settings = EPC_Security::settings();
+        $settings = SCA_MCP_Security::settings();
         return array('source' => 'search_console', 'property' => isset($settings['gsc_site_url']) ? $settings['gsc_site_url'] : '', 'date_from' => $range['from'], 'date_to' => $range['to'], 'dimensions' => $dimensions, 'rows' => $data['rows'], 'metadata' => $data['metadata']);
     }
 
@@ -521,7 +521,7 @@ class EPC_MCP {
         if (!in_array($type, array('post','page'), true) || $title === '') { return array('error' => 'نوع نوشته یا عنوان معتبر نیست.'); }
         $id = wp_insert_post(array('post_type' => $type, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => isset($args['content']) ? wp_kses_post($args['content']) : '', 'post_excerpt' => isset($args['excerpt']) ? sanitize_textarea_field($args['excerpt']) : ''), true);
         if (is_wp_error($id)) { return array('error' => $id->get_error_message()); }
-        EPC_Security::log('mcp', 'success', 'A draft ' . $type . ' was created via MCP (ID ' . (int) $id . ').');
+        SCA_MCP_Security::log('mcp', 'success', 'A draft ' . $type . ' was created via MCP (ID ' . (int) $id . ').');
         return array('created' => true, 'post' => $this->post_summary(get_post($id)));
     }
 
@@ -536,7 +536,7 @@ class EPC_MCP {
         if (isset($args['excerpt'])) { $update['post_excerpt'] = sanitize_textarea_field($args['excerpt']); }
         $result = wp_update_post($update, true);
         if (is_wp_error($result)) { return array('error' => $result->get_error_message()); }
-        EPC_Security::log('mcp', 'success', 'A draft was updated via MCP (ID ' . $id . ').');
+        SCA_MCP_Security::log('mcp', 'success', 'A draft was updated via MCP (ID ' . $id . ').');
         return array('updated' => true, 'post' => $this->post_summary(get_post($id)));
     }
 
@@ -550,7 +550,7 @@ class EPC_MCP {
         if (isset($args['description'])) { $p->set_description(wp_kses_post($args['description'])); }
         if (isset($args['short_description'])) { $p->set_short_description(wp_kses_post($args['short_description'])); }
         $p->save();
-        EPC_Security::log('mcp', 'warning', 'Product content updated via MCP (product ID ' . $id . ').');
+        SCA_MCP_Security::log('mcp', 'warning', 'Product content updated via MCP (product ID ' . $id . ').');
         return array('updated' => true, 'product' => $this->product_data(wc_get_product($id), true), 'changed_fields_only' => array('name','description','short_description'));
     }
 }

@@ -1,7 +1,7 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-class EPC_Exporter {
+class SCA_MCP_Exporter {
     private $google;
     public function __construct($google) {
         $this->google = $google;
@@ -87,7 +87,7 @@ class EPC_Exporter {
             $job['error_count']++;
             if (count($job['notes']) < 60) { $job['notes'][] = $task['name'] . ': ' . $result->get_error_message(); }
             $this->mark_source_error($job, $task['type']);
-            EPC_Security::log($task['type'], 'error', $task['name'] . ': ' . $result->get_error_message());
+            SCA_MCP_Security::log($task['type'], 'error', $task['name'] . ': ' . $result->get_error_message());
             if ($task['type'] === 'finalize') {
                 $job['status'] = 'failed';
                 $job['message'] = 'ساخت فایل ZIP نهایی ناموفق بود: ' . $result->get_error_message();
@@ -401,7 +401,7 @@ class EPC_Exporter {
         if (!is_dir($job['dir'] . '/summary')) { wp_mkdir_p($job['dir'] . '/summary'); }
         if (!is_dir($job['dir'] . '/schemas')) { wp_mkdir_p($job['dir'] . '/schemas'); }
         $overview = array(
-            'project' => get_bloginfo('name'), 'site_url' => home_url('/'), 'plugin_version' => EPC_VERSION, 'schema_version' => '1.0',
+            'project' => get_bloginfo('name'), 'site_url' => home_url('/'), 'plugin_version' => SCA_MCP_VERSION, 'schema_version' => '1.0',
             'report_period' => array('from' => $job['from'], 'to_requested' => $job['to'], 'timezone' => isset($job['timezone']) ? $job['timezone'] : wp_timezone_string(), 'days_requested' => $job['days']),
             'generated_at' => current_time('mysql'), 'sources' => $job['sources'], 'file_rows' => $job['files'],
             'errors_count' => $job['error_count'], 'notes' => $job['notes'],
@@ -425,7 +425,7 @@ class EPC_Exporter {
         );
         $included_sections = array('seo', 'traffic', 'site_events');
         if (isset($job['sources']['woocommerce']) && $job['sources']['woocommerce'] !== 'not_installed') { $included_sections[] = 'sales'; }
-        $this->write_json($job['dir'] . '/manifest.json', array('name' => get_bloginfo('name') . ' – Site Analytics Report', 'schema_version' => '1.0', 'plugin_version' => EPC_VERSION, 'period' => $overview['report_period'], 'generated_at' => $overview['generated_at'], 'included_sections' => $included_sections, 'sources' => $job['sources'], 'coverage' => $coverage, 'files' => $job['files'], 'notes' => $job['notes']));
+        $this->write_json($job['dir'] . '/manifest.json', array('name' => get_bloginfo('name') . ' – Site Analytics Report', 'schema_version' => '1.0', 'plugin_version' => SCA_MCP_VERSION, 'period' => $overview['report_period'], 'generated_at' => $overview['generated_at'], 'included_sections' => $included_sections, 'sources' => $job['sources'], 'coverage' => $coverage, 'files' => $job['files'], 'notes' => $job['notes']));
         $this->write_json($job['dir'] . '/data_quality.json', array(
             'status' => ($job['error_count'] || !empty($job['notes']) || count(array_filter($job['sources'], function($v){ return $v !== 'success' && $v !== 'not_installed'; })) > 0) ? 'partial' : 'completed',
             'sources' => $job['sources'],
@@ -502,7 +502,7 @@ class EPC_Exporter {
     private function write_text($path, $text) { file_put_contents($path, $text); }
 
     private function summary_markdown($o) {
-        $lines = array('# خلاصه مدیریتی گزارش سایت', '', '- بازه: ' . $o['report_period']['from'] . ' تا ' . $o['report_period']['to_requested'], '- منطقه زمانی: ' . $o['report_period']['timezone'], '- نسخه افزونه: ' . EPC_VERSION, '', '## وضعیت منابع');
+        $lines = array('# خلاصه مدیریتی گزارش سایت', '', '- بازه: ' . $o['report_period']['from'] . ' تا ' . $o['report_period']['to_requested'], '- منطقه زمانی: ' . $o['report_period']['timezone'], '- نسخه افزونه: ' . SCA_MCP_VERSION, '', '## وضعیت منابع');
         foreach ($o['sources'] as $k => $v) { $lines[] = '- ' . $k . ': ' . $v; }
         $lines[] = ''; $lines[] = '## تعداد ردیف فایل‌ها';
         foreach ($o['file_rows'] as $k => $v) { $lines[] = '- ' . $k . ': ' . $v; }

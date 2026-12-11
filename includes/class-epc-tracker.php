@@ -1,9 +1,9 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-class EPC_Tracker {
+class SCA_MCP_Tracker {
     public function register_routes() {
-        register_rest_route(EPC_REST_NS, '/event', array(
+        register_rest_route(SCA_MCP_REST_NS, '/event', array(
             'methods' => 'POST',
             'callback' => array($this, 'record_event'),
             'permission_callback' => '__return_true',
@@ -13,14 +13,14 @@ class EPC_Tracker {
 
     public function enqueue() {
         if (is_admin()) { return; }
-        $s = EPC_Security::settings();
+        $s = SCA_MCP_Security::settings();
         if (empty($s['track_events']) && empty($s['track_attribution'])) { return; }
         // Require WP Consent API. The front-end script checks visitor consent and supports
         // consent managers that define the consent type dynamically in JavaScript.
         if (!function_exists('wp_has_consent')) { return; }
-        wp_enqueue_script('epc-tracking', EPC_URL . 'assets/tracking.js', array('wp-consent-api'), EPC_VERSION, true);
-        wp_localize_script('epc-tracking', 'EPC_TRACK', array(
-            'endpoint' => esc_url_raw(rest_url(EPC_REST_NS . '/event')),
+        wp_enqueue_script('epc-tracking', SCA_MCP_URL . 'assets/tracking.js', array('wp-consent-api'), SCA_MCP_VERSION, true);
+        wp_localize_script('epc-tracking', 'SCA_MCP_TRACK', array(
+            'endpoint' => esc_url_raw(rest_url(SCA_MCP_REST_NS . '/event')),
             'enabled' => !empty($s['track_events']),
             'attribution' => !empty($s['track_attribution']),
             'selectors' => array(
@@ -92,7 +92,7 @@ class EPC_Tracker {
     }
 
     public function attach_attribution($order, $data) {
-        $s = EPC_Security::settings();
+        $s = SCA_MCP_Security::settings();
         if (empty($s['track_attribution']) || !is_object($order)) { return; }
         $a = $this->attribution_cookie();
         foreach ($a as $key => $value) { if ($value !== '') { $order->update_meta_data('_epc_' . $key, $value); } }

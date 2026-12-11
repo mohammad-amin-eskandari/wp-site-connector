@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  if (!window.EPC_ADMIN) return;
+  if (!window.SCA_MCP_ADMIN) return;
   var start = document.getElementById('epc-export-start');
   var status = document.getElementById('epc-export-status');
   var bar = document.getElementById('epc-progress-bar');
@@ -15,9 +15,9 @@
   function request(action, data) {
     var body = new FormData();
     body.append('action', action);
-    body.append('nonce', EPC_ADMIN.nonce);
+    body.append('nonce', SCA_MCP_ADMIN.nonce);
     Object.keys(data || {}).forEach(function (key) { body.append(key, data[key]); });
-    return fetch(EPC_ADMIN.ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body })
+    return fetch(SCA_MCP_ADMIN.ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body })
       .then(function (r) { return r.json(); })
       .then(function (json) {
         if (!json || !json.success) throw new Error(json && json.data && json.data.message ? json.data.message : 'خطای نامشخص در درخواست.');
@@ -28,7 +28,7 @@
     var progress = Math.max(0, Math.min(100, parseInt(data.progress || 0, 10)));
     bar.style.width = progress + '%';
     pct.textContent = progress + '٪';
-    message.textContent = data.message || EPC_ADMIN.strings.working;
+    message.textContent = data.message || SCA_MCP_ADMIN.strings.working;
     if (notes && data.notes) {
       notes.innerHTML = '';
       data.notes.forEach(function (n) {
@@ -44,7 +44,7 @@
       download.hidden = false;
       start.disabled = false;
       cancel.hidden = true;
-      message.textContent = EPC_ADMIN.strings.done;
+      message.textContent = SCA_MCP_ADMIN.strings.done;
     }
   }
   function step() {
@@ -53,18 +53,18 @@
       render(data);
       if (data.status !== 'complete' && data.status !== 'failed') window.setTimeout(step, 450);
     }).catch(function (err) {
-      message.textContent = err.message || EPC_ADMIN.strings.failed;
+      message.textContent = err.message || SCA_MCP_ADMIN.strings.failed;
       start.disabled = false;
       cancel.hidden = true;
     });
   }
   if (start) start.addEventListener('click', function () {
     start.disabled = true; stopped = false; jobId = ''; download.hidden = true; cancel.hidden = false;
-    status.hidden = false; bar.style.width = '0%'; pct.textContent = '۰٪'; message.textContent = EPC_ADMIN.strings.starting; notes.innerHTML = '';
+    status.hidden = false; bar.style.width = '0%'; pct.textContent = '۰٪'; message.textContent = SCA_MCP_ADMIN.strings.starting; notes.innerHTML = '';
     request('epc_export_start', { days: document.getElementById('epc-days').value }).then(function (data) {
       jobId = data.job_id; step();
     }).catch(function (err) {
-      message.textContent = err.message || EPC_ADMIN.strings.failed;
+      message.textContent = err.message || SCA_MCP_ADMIN.strings.failed;
       start.disabled = false; cancel.hidden = true;
     });
   });
