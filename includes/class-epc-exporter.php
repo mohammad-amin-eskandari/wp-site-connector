@@ -359,36 +359,61 @@ class EPC_Exporter {
         );
     }
 
+    private function fs() {
+        global $wp_filesystem;
+        if (!function_exists('WP_Filesystem')) { require_once ABSPATH . 'wp-admin/includes/file.php'; }
+        if (empty($wp_filesystem)) { WP_Filesystem(); }
+        return $wp_filesystem;
+    }
+
+    private function csv_line($fields) {
+        $out = array();
+        foreach ($fields as $f) {
+            $f = (string) $f;
+            $out[] = preg_match('/[",\r\n]/', $f) ? '"' . str_replace('"', '""', $f) . '"' : $f;
+        }
+        return implode(',', $out) . "\n";
+    }
+
+    private function read_csv_rows($path) {
+        $fs = $this->fs(); if (!$fs || !$fs->exists($path)) { return array(); }
+        $content = (string) $fs->get_contents($path);
+        $content = preg_replace('/^\xEF\xBB\xBF/', '', $content);
+        $rows = array();
+        foreach (preg_split('/\r\n|\n|\r/', $content) as $line) { if ($line === '') { continue; } $rows[] = str_getcsv($line); }
+        return $rows;
+    }
+
     private function append_rows($path, $rows, $dimensions = array(), $metrics = array()) {
         if (!file_exists($path)) {
             $headers = array_merge($dimensions, $metrics);
             $this->write_csv($path, $headers, array(), true);
         }
         if (!$rows) { return; }
-        $fp = fopen($path, 'ab'); if (!$fp) { return; }
+        $fs = $this->fs(); if (!$fs) { return; }
+        $data = '';
         foreach ($rows as $row) {
             $line = array();
             foreach (array_merge($dimensions, $metrics) as $key) { $line[] = isset($row[$key]) ? $this->csv_cell($row[$key]) : ''; }
-            fputcsv($fp, $line);
+            $data .= $this->csv_line($line);
         }
-        fclose($fp);
+        $fs->put_contents($path, (string) $fs->get_contents($path) . $data, FS_CHMOD_FILE);
     }
 
     private function write_csv($path, $headers, $rows, $overwrite = false) {
         if (!$overwrite && file_exists($path)) { $this->append_rows($path, $rows, $headers, array()); return; }
-        $fp = fopen($path, 'wb'); if (!$fp) { return; }
-        fwrite($fp, "\xEF\xBB\xBF");
-        fputcsv($fp, $headers);
+        $fs = $this->fs(); if (!$fs) { return; }
+        $data = "\xEF\xBB\xBF" . $this->csv_line($headers);
         foreach ($rows as $row) {
             $line = array(); foreach ($headers as $key) { $line[] = isset($row[$key]) ? $this->csv_cell($row[$key]) : ''; }
-            fputcsv($fp, $line);
+            $data .= $this->csv_line($line);
         }
-        fclose($fp);
+        $fs->put_contents($path, $data, FS_CHMOD_FILE);
     }
 
     private function csv_cell($value) {
         if (is_array($value) || is_object($value)) { $value = wp_json_encode($value, JSON_UNESCAPED_UNICODE); }
-        $value = (string) $value;
+        $value = str_replace(array("\r\n", "\r", "\n"), ' ', (string) $value);
         if ($value !== '' && preg_match('/^[=+@\-\t\r]/', $value)) { $value = "'" . $value; }
         return $value;
     }
@@ -474,29 +499,26 @@ class EPC_Exporter {
     }
 
     private function sum_csv_column($path, $column) {
-        if (!file_exists($path)) { return null; }
-        $fp = fopen($path, 'rb'); if (!$fp) { return null; }
-        $headers = fgetcsv($fp); if (!$headers) { fclose($fp); return null; }
-        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]);
+        $rows = $this->read_csv_rows($path); if (!$rows) { return null; }
+        $headers = array_shift($rows);
         $index = array_search($column, $headers, true);
-        if ($index === false) { fclose($fp); return null; }
+        if ($index === false) { return null; }
         $sum = 0; $seen = false;
-        while (($row = fgetcsv($fp)) !== false) { if (isset($row[$index]) && is_numeric($row[$index])) { $sum += (float) $row[$index]; $seen = true; } }
-        fclose($fp); return $seen ? $sum : null;
+        foreach ($rows as $row) { if (isset($row[$index]) && is_numeric($row[$index])) { $sum += (float) $row[$index]; $seen = true; } }
+        return $seen ? $sum : null;
     }
 
     private function date_coverage($path) {
-        if (!file_exists($path)) { return array('from' => null, 'to' => null, 'rows' => 0); }
-        $fp = fopen($path, 'rb'); if (!$fp) { return array('from' => null, 'to' => null, 'rows' => 0); }
-        $headers = fgetcsv($fp); if (!$headers) { fclose($fp); return array('from' => null, 'to' => null, 'rows' => 0); }
-        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]);
-        $index = array_search('date', $headers, true); if ($index === false) { fclose($fp); return array('from' => null, 'to' => null, 'rows' => 0); }
+        $empty = array('from' => null, 'to' => null, 'rows' => 0);
+        $rows = $this->read_csv_rows($path); if (!$rows) { return $empty; }
+        $headers = array_shift($rows);
+        $index = array_search('date', $headers, true); if ($index === false) { return $empty; }
         $min = null; $max = null; $count = 0;
-        while (($row = fgetcsv($fp)) !== false) {
+        foreach ($rows as $row) {
             if (empty($row[$index]) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $row[$index])) { continue; }
             $date = $row[$index]; $min = $min === null || $date < $min ? $date : $min; $max = $max === null || $date > $max ? $date : $max; $count++;
         }
-        fclose($fp); return array('from' => $min, 'to' => $max, 'rows' => $count);
+        return array('from' => $min, 'to' => $max, 'rows' => $count);
     }
 
     private function write_text($path, $text) { file_put_contents($path, $text); }
@@ -551,7 +573,8 @@ class EPC_Exporter {
         header('Content-Type: application/zip');
         header('Content-Disposition: attachment; filename="' . basename($job['zip_path']) . '"');
         header('Content-Length: ' . filesize($job['zip_path']));
-        readfile($job['zip_path']);
+        $fs = $this->fs();
+        echo $fs ? $fs->get_contents($job['zip_path']) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary ZIP download for an administrator.
         $this->remove_dir($job['dir']);
         delete_transient('epc_export_' . $job_id);
         exit;
@@ -567,8 +590,6 @@ class EPC_Exporter {
 
     private function remove_dir($dir) {
         if (!$dir || strpos($dir, sys_get_temp_dir()) !== 0 || !is_dir($dir)) { return; }
-        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
-        foreach ($it as $file) { if ($file->isDir()) { @rmdir($file->getPathname()); } else { @unlink($file->getPathname()); } }
-        @rmdir($dir);
+        $fs = $this->fs(); if ($fs) { $fs->delete($dir, true); }
     }
 }

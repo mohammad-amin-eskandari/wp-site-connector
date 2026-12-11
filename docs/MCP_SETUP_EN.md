@@ -1,6 +1,6 @@
 # MCP Client Setup
 
-WP Site Connector exposes a JSON-RPC 2.0 endpoint over authenticated HTTP POST.
+Site Connector exposes a JSON-RPC 2.0 endpoint over authenticated HTTP POST.
 
 ## 1. Enable the endpoint and create a token
 

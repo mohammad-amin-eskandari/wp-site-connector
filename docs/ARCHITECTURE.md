@@ -1,6 +1,6 @@
 # Architecture Overview
 
-The plugin is organized as a small WordPress plugin with service classes loaded by `wp-site-connector.php`.
+The plugin is organized as a small WordPress plugin with service classes loaded by `site-connector-analytics-mcp.php`.
 
 ## Main components
 

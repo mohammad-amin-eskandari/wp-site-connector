@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible issue with WP Site Connector.
+description: Report a reproducible issue with Site Connector.
 title: "[Bug]: "
 labels: [bug]
 body:

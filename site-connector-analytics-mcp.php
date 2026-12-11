@@ -1,19 +1,19 @@
 <?php
 /**
- * Plugin Name: Site Analytics & MCP Connector
+ * Plugin Name: Site Connector – Analytics & MCP
  * Description: اتصال عمومی وردپرس به Google Analytics 4، Search Console و ابزارهای هوش مصنوعی از طریق MCP امن؛ امکانات فروش در صورت فعال بودن WooCommerce.
- * Version: 1.3.1
+ * Version: 1.3.2
  * Author: Mohammad Amin Eskandari
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Text Domain: wp-site-connector
+ * Text Domain: site-connector-analytics-mcp
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
 
 if (!defined('ABSPATH')) { exit; }
 
-define('EPC_VERSION', '1.3.1');
+define('EPC_VERSION', '1.3.2');
 define('EPC_FILE', __FILE__);
 define('EPC_DIR', plugin_dir_path(__FILE__));
 define('EPC_URL', plugin_dir_url(__FILE__));
@@ -148,7 +148,7 @@ final class WP_Site_Connector {
     public function woocommerce_notice() {
         if (!current_user_can('manage_options') || class_exists('WooCommerce')) { return; }
         if (!isset($_GET['page']) || sanitize_key(wp_unslash($_GET['page'])) !== EPC_ADMIN_PAGE) { return; }
-        echo '<div class="notice notice-info"><p><strong>WP Site Connector:</strong> امکانات عمومی سایت، محتوا، MCP و اتصال‌های گوگل فعال هستند؛ گزارش محصولات و سفارش‌ها فقط با نصب و فعال‌بودن WooCommerce در دسترس خواهد بود.</p></div>'; 
+        echo '<div class="notice notice-info"><p><strong>Site Connector:</strong> امکانات عمومی سایت، محتوا، MCP و اتصال‌های گوگل فعال هستند؛ گزارش محصولات و سفارش‌ها فقط با نصب و فعال‌بودن WooCommerce در دسترس خواهد بود.</p></div>'; 
     }
 }
 
@@ -168,13 +168,13 @@ function epc11_add_privacy_policy_content() {
         return;
     }
 
-    $content = '<p>WP Site Connector keeps its analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the site\'s WP Consent API reports that the statistics category is allowed, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
+    $content = '<p>Site Connector keeps its analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the site\'s WP Consent API reports that the statistics category is allowed, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
     $content .= '<p>The optional tracking feature uses the first-party cookies <code>epc_sid</code> and <code>epc_attribution</code>, which may remain in the visitor\'s browser for up to 30 days. If WooCommerce attribution is enabled, attribution values may also be stored in order metadata. Tracking is disabled by default and does not run unless a consent type is configured and the statistics category is allowed.</p>';
     $content .= '<p>Event and attribution records are stored on this site and are not sent to the plugin author. The site owner is responsible for choosing an appropriate retention period and explaining this processing to visitors.</p>';
     $content .= '<p>If an administrator configures Google Analytics 4 or Google Search Console, the plugin communicates with Google OAuth and reporting APIs to exchange authorization tokens and retrieve the reports requested by the administrator. Google\'s privacy information is available at <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>';
     $content .= '<p>The MCP endpoint is disabled by default. If an administrator enables it and shares its Bearer token with an AI client, that client can request the site information allowed by the plugin\'s settings. Information returned to that client is then subject to the client provider\'s privacy practices.</p>';
 
-    wp_add_privacy_policy_content('Site Analytics & MCP Connector', wp_kses_post($content));
+    wp_add_privacy_policy_content('Site Connector – Analytics & MCP', wp_kses_post($content));
 }
 add_action('admin_init', 'epc11_add_privacy_policy_content');
 

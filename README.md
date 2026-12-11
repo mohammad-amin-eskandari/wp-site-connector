@@ -1,4 +1,4 @@
-# WP Site Connector — اتصال آنالیتیکس و MCP
+# Site Connector — اتصال آنالیتیکس و MCP
 
 افزونه‌ای عمومی برای اتصال وردپرس به Google Analytics 4، Google Search Console، گزارش رویدادهای سایت و ابزارهای هوش مصنوعی از طریق endpoint احراز هویت‌شده MCP. ووکامرس اختیاری است؛ هسته افزونه بدون آن هم کار می‌کند و ابزارهای فروش فقط هنگام فعال‌بودن WooCommerce در دسترس قرار می‌گیرند.
 
@@ -101,7 +101,7 @@ GPL-2.0-or-later. متن مجوز در فایل [LICENSE](LICENSE) قرار دا
 
 # English Documentation
 
-# WP Site Connector — Analytics & MCP
+# Site Connector — Analytics & MCP
 
 A WordPress plugin that connects a site to Google Analytics 4 (GA4), Google Search Console, first-party site-event reporting, and AI clients through an authenticated Model Context Protocol (MCP) endpoint. WooCommerce reporting is optional: the core plugin works without WooCommerce, while product and order tools are enabled only when WooCommerce is active.
 
@@ -162,15 +162,15 @@ When WooCommerce is active, the plugin adds product search/details and aggregate
 
 1. Download the latest release ZIP from the repository's **Releases** page.
 2. In WordPress, open **Plugins → Add New Plugin → Upload Plugin**.
-3. Upload the ZIP and activate **WP Site Connector – Analytics & MCP**.
+3. Upload the ZIP and activate **Site Connector – Analytics & MCP**.
 4. Open **Settings → Site Connector** to configure Google services and MCP.
 
 ### Install from source
 
-Clone this repository into `wp-content/plugins/wp-site-connector`:
+Clone this repository into `wp-content/plugins/site-connector-analytics-mcp`:
 
 ```bash
-git clone https://github.com/OWNER/wp-site-connector.git wp-site-connector
+git clone https://github.com/mohammad-amin-eskandari/wp-site-connector.git site-connector-analytics-mcp
 ```
 
 Then activate it in **Plugins** in the WordPress admin area.
