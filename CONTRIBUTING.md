@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for considering a contribution to Site Connector.
+Thanks for considering a contribution to WP Site Connector.
 
 ## Before opening a pull request
 

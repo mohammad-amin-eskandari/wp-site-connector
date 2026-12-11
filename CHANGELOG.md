@@ -1,11 +1,5 @@
 # Changelog
 
-## 1.3.2
-
-- Renamed the plugin to Site Connector – Analytics & MCP (slug site-connector-analytics-mcp) for the WordPress.org directory.
-- Escaped remaining admin output and prepared the events report SQL inline.
-- Switched export file handling to the WP_Filesystem API and wp_delete_file-safe cleanup.
-
 ## 1.3.0
 
 - Generalized the plugin name and admin-facing branding for use across WordPress sites.

@@ -2,7 +2,7 @@
 if (!defined('ABSPATH')) { exit; }
 
 /**
- * Read-mostly Model Context Protocol endpoint for Site Connector.
+ * Read-mostly Model Context Protocol endpoint for WP Site Connector.
  * Uses the MCP Streamable HTTP JSON-RPC POST transport (legacy-compatible
  * protocol negotiation, no session state). All access requires a dedicated
  * bearer token created by a site administrator.
@@ -144,7 +144,7 @@ class EPC_MCP {
                 'protocolVersion' => $version,
                 'capabilities' => array('tools' => array('listChanged' => false), 'resources' => array('subscribe' => false, 'listChanged' => false)),
                 'serverInfo' => array('name' => 'wp-site-connector', 'version' => EPC_VERSION),
-                'instructions' => 'Site Connector provides authenticated, read-mostly access to public WordPress content, GA4, Search Console, and aggregate site events. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
+                'instructions' => 'WP Site Connector provides authenticated, read-mostly access to public WordPress content, GA4, Search Console, and aggregate site events. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
             );
             return $this->response(array('jsonrpc' => '2.0', 'id' => $id, 'result' => $result));
         }
@@ -509,8 +509,8 @@ class EPC_MCP {
         $table = $wpdb->prefix . 'epc_events';
         $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
         if ($exists !== $table) { return array('items' => array(), 'count' => 0, 'note' => 'جدول رویدادها موجود نیست.'); }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Aggregate read from the plugin's own events table.
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT event_date, event_type, page_path, product_id, COUNT(*) AS event_count FROM {$table} WHERE event_date >= %s AND event_date <= %s GROUP BY event_date, event_type, page_path, product_id ORDER BY event_date DESC, event_count DESC LIMIT %d", $range['from'], $range['to'], $limit), ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is $wpdb->prefix plus a fixed string.
+        $sql = $wpdb->prepare("SELECT event_date, event_type, page_path, product_id, COUNT(*) AS event_count FROM {$table} WHERE event_date >= %s AND event_date <= %s GROUP BY event_date, event_type, page_path, product_id ORDER BY event_date DESC, event_count DESC LIMIT %d", $range['from'], $range['to'], $limit);
+        $rows = $wpdb->get_results($sql, ARRAY_A);
         return array('date_from' => $range['from'], 'date_to' => $range['to'], 'items' => $rows ? $rows : array(), 'count' => $rows ? count($rows) : 0, 'truncated' => $rows && count($rows) >= $limit, 'personal_data_included' => false);
     }
 
