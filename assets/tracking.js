@@ -1,31 +1,39 @@
 (function () {
   'use strict';
-  if (!window.SCA_MCP_TRACK) return;
+  if (!window.EACM_TRACK || !window.EACM_TRACK.enabled) return;
 
   function cookieGet(name) {
     var match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
     return match ? decodeURIComponent(match[1]) : '';
   }
+
   function cookieSet(name, value, days) {
     var expires = new Date(Date.now() + days * 864e5).toUTCString();
     document.cookie = name + '=' + encodeURIComponent(value) + '; expires=' + expires + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
   }
-  function randomId() {
-    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '');
-    return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-      var r = Math.random() * 16 | 0;
-      return (c === 'x' ? r : (r & 3 | 8)).toString(16);
-    });
+
+  function cookieDelete(name) {
+    cookieSet(name, '', -1);
   }
+
+  function randomId() {
+    if (!window.crypto || !window.crypto.getRandomValues) return '';
+    var bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.prototype.map.call(bytes, function (byte) {
+      return ('0' + byte.toString(16)).slice(-2);
+    }).join('');
+  }
+
   var sessionId = '';
-  var attr = {};
   var consentAllowed = false;
 
   function clearTrackingCookies() {
-    cookieSet('epc_sid', '', -1);
-    cookieSet('epc_attribution', '', -1);
+    cookieDelete('eacm_sid');
+    cookieDelete('eacm_attribution');
+    cookieDelete('epc_sid');
+    cookieDelete('epc_attribution');
     sessionId = '';
-    attr = {};
   }
 
   function checkConsentAndInitialize() {
@@ -36,48 +44,19 @@
     }
 
     consentAllowed = true;
-  sessionId = cookieGet('epc_sid');
-  if (!sessionId) { sessionId = randomId(); cookieSet('epc_sid', sessionId, 30); }
-
-  attr = { session_id: sessionId, utm_source: '', utm_medium: '', utm_campaign: '', landing_path: location.pathname, referrer_host: '' };
-  if (SCA_MCP_TRACK.attribution) {
-    var existing = {};
-    try { existing = JSON.parse(cookieGet('epc_attribution') || '{}') || {}; } catch (e) { existing = {}; }
-    var params = new URLSearchParams(location.search);
-    var incoming = {
-      utm_source: params.get('utm_source') || '',
-      utm_medium: params.get('utm_medium') || '',
-      utm_campaign: params.get('utm_campaign') || ''
-    };
-    var refHost = '';
-    try {
-      if (document.referrer) {
-        var ref = new URL(document.referrer);
-        if (ref.hostname && ref.hostname !== location.hostname) refHost = ref.hostname;
-      }
-    } catch (e) {}
-    attr = {
-      session_id: sessionId,
-      utm_source: incoming.utm_source || existing.utm_source || '',
-      utm_medium: incoming.utm_medium || existing.utm_medium || '',
-      utm_campaign: incoming.utm_campaign || existing.utm_campaign || '',
-      landing_path: existing.landing_path || location.pathname,
-      referrer_host: refHost || existing.referrer_host || ''
-    };
-    if (incoming.utm_source || incoming.utm_medium || incoming.utm_campaign || !existing.session_id) {
-      attr.landing_path = location.pathname;
+    sessionId = cookieGet('eacm_sid');
+    if (!/^[a-f0-9]{32}$/i.test(sessionId)) {
+      var legacySession = cookieGet('epc_sid');
+      sessionId = /^[a-f0-9]{32}$/i.test(legacySession) ? legacySession.toLowerCase() : randomId();
     }
-    cookieSet('epc_attribution', JSON.stringify(attr), 30);
-  }
-
+    if (sessionId) cookieSet('eacm_sid', sessionId, 30);
   }
 
   document.addEventListener('wp_listen_for_consent_change', function (event) {
     var changes = event && event.detail ? event.detail : {};
     if (!Object.prototype.hasOwnProperty.call(changes, 'statistics')) return;
-    if (changes.statistics === 'allow') {
-      checkConsentAndInitialize();
-    } else {
+    if (changes.statistics === 'allow') checkConsentAndInitialize();
+    else {
       consentAllowed = false;
       clearTrackingCookies();
     }
@@ -89,56 +68,70 @@
     checkConsentAndInitialize();
   }
 
-  function matches(el, selector) {
-    if (!selector || !el || !el.closest) return false;
-    try { return !!el.closest(selector); } catch (e) { return false; }
+  function matches(element, selector) {
+    if (!selector || !element || !element.closest) return false;
+    try { return !!element.closest(selector); } catch (error) { return false; }
   }
+
   function productId() {
     var body = document.body;
     if (!body) return 0;
-    var m = (body.className || '').match(/postid-(\d+)/);
-    if (m) return parseInt(m[1], 10) || 0;
-    var p = document.querySelector('[data-product_id], [data-product-id]');
-    if (p) return parseInt(p.getAttribute('data-product_id') || p.getAttribute('data-product-id'), 10) || 0;
+    var match = (body.className || '').match(/postid-(\d+)/);
+    if (match) return parseInt(match[1], 10) || 0;
+    var product = document.querySelector('[data-product_id], [data-product-id]');
+    if (product) return parseInt(product.getAttribute('data-product_id') || product.getAttribute('data-product-id'), 10) || 0;
     return 0;
   }
+
+  function attributionData() {
+    var raw = cookieGet('eacm_attribution');
+    if (!raw) raw = cookieGet('epc_attribution');
+    try { return JSON.parse(raw || '{}') || {}; } catch (error) { return {}; }
+  }
+
   function send(type) {
-    if (!consentAllowed || !SCA_MCP_TRACK.enabled || !type || !SCA_MCP_TRACK.endpoint) return;
+    if (!consentAllowed || !sessionId || !/^[a-f0-9]{32}$/i.test(sessionId) || !type || !EACM_TRACK.endpoint) return;
+    var attribution = attributionData();
     var payload = {
       event_type: type,
       page_path: location.pathname,
       product_id: productId(),
       session_id: sessionId,
-      utm_source: attr.utm_source,
-      utm_medium: attr.utm_medium,
-      utm_campaign: attr.utm_campaign,
-      referrer_host: attr.referrer_host
+      utm_source: attribution.utm_source || '',
+      utm_medium: attribution.utm_medium || '',
+      utm_campaign: attribution.utm_campaign || '',
+      referrer_host: attribution.referrer_host || ''
     };
     try {
-      fetch(SCA_MCP_TRACK.endpoint, {
-        method: 'POST', credentials: 'same-origin', keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
+      fetch(EACM_TRACK.endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'X-EACM-Nonce': EACM_TRACK.nonce },
         body: JSON.stringify(payload)
       }).catch(function () {});
-    } catch (e) {}
+    } catch (error) {}
   }
+
   document.addEventListener('click', function (event) {
-    var el = event.target && event.target.closest ? event.target.closest('a,button,[role="button"],[data-epc-event]') : null;
-    if (!el) return;
-    var type = el.getAttribute('data-epc-event') || '';
-    var href = (el.getAttribute('href') || '').toLowerCase();
-    if (!type && (href.indexOf('tel:') === 0 || matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.call))) type = 'call_click';
-    if (!type && (href.indexOf('wa.me') !== -1 || href.indexOf('whatsapp') !== -1 || matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.whatsapp))) type = 'whatsapp_click';
-    if (!type && (matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.joinchat) || matches(el, '.joinchat__button'))) type = 'joinchat_click';
-    if (!type && matches(el, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.inquiry)) type = 'price_inquiry_click';
+    var element = event.target && event.target.closest ? event.target.closest('a,button,[role="button"],[data-eacm-event]') : null;
+    if (!element) return;
+    var type = element.getAttribute('data-eacm-event') || '';
+    var href = (element.getAttribute('href') || '').toLowerCase();
+    if (!type && (href.indexOf('tel:') === 0 || matches(element, EACM_TRACK.selectors && EACM_TRACK.selectors.call))) type = 'call_click';
+    if (!type && (href.indexOf('wa.me') !== -1 || href.indexOf('whatsapp') !== -1 || matches(element, EACM_TRACK.selectors && EACM_TRACK.selectors.whatsapp))) type = 'whatsapp_click';
+    if (!type && (matches(element, EACM_TRACK.selectors && EACM_TRACK.selectors.joinchat) || matches(element, '.joinchat__button'))) type = 'joinchat_click';
+    if (!type && matches(element, EACM_TRACK.selectors && EACM_TRACK.selectors.inquiry)) type = 'price_inquiry_click';
     if (type === 'call' || type === 'phone') type = 'call_click';
     if (type === 'inquiry' || type === 'price_inquiry') type = 'price_inquiry_click';
     if (type === 'whatsapp') type = 'whatsapp_click';
     if (type === 'joinchat') type = 'joinchat_click';
-    if (type && ['call_click','price_inquiry_click','whatsapp_click','joinchat_click','custom_click'].indexOf(type) !== -1) send(type);
+    if (['call_click', 'price_inquiry_click', 'whatsapp_click', 'joinchat_click', 'custom_click'].indexOf(type) !== -1) send(type);
   }, true);
 
   document.addEventListener('submit', function (event) {
-    if (event.target && event.target.tagName === 'FORM' && (matches(event.target, SCA_MCP_TRACK.selectors && SCA_MCP_TRACK.selectors.form) || event.target.getAttribute('data-epc-event') === 'form_submit_attempt')) send('form_submit_attempt');
+    if (event.target && event.target.tagName === 'FORM' && (matches(event.target, EACM_TRACK.selectors && EACM_TRACK.selectors.form) || event.target.getAttribute('data-eacm-event') === 'form_submit_attempt')) {
+      send('form_submit_attempt');
+    }
   }, true);
 })();

@@ -1,7 +1,7 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-class SCA_MCP_Security {
+class EACM_Security {
     public static function key() {
         $base = (defined('AUTH_KEY') ? AUTH_KEY : wp_salt('auth')) . '|' . (defined('SECURE_AUTH_KEY') ? SECURE_AUTH_KEY : wp_salt('secure_auth')) . '|' . wp_salt('nonce');
         return hash('sha256', $base, true);
@@ -9,10 +9,10 @@ class SCA_MCP_Security {
 
     public static function encrypt($plain) {
         if ($plain === '' || $plain === null) { return ''; }
-        if (!function_exists('openssl_encrypt')) { return new WP_Error('epc_crypto_missing', 'افزونه PHP OpenSSL روی هاست فعال نیست.'); }
+        if (!function_exists('openssl_encrypt')) { return new WP_Error('eacm_crypto_missing', 'افزونه PHP OpenSSL روی هاست فعال نیست.'); }
         $iv = random_bytes(12); $tag = '';
         $cipher = openssl_encrypt((string) $plain, 'aes-256-gcm', self::key(), OPENSSL_RAW_DATA, $iv, $tag);
-        if ($cipher === false) { return new WP_Error('epc_crypto_failed', 'رمزنگاری اطلاعات محرمانه انجام نشد.'); }
+        if ($cipher === false) { return new WP_Error('eacm_crypto_failed', 'رمزنگاری اطلاعات محرمانه انجام نشد.'); }
         return 'gcm:' . base64_encode($iv . $tag . $cipher);
     }
 
@@ -27,7 +27,7 @@ class SCA_MCP_Security {
     }
 
     public static function settings() {
-        $settings = get_option(SCA_MCP_OPTION, array());
+        $settings = get_option(EACM_OPTION, array());
         return is_array($settings) ? $settings : array();
     }
 
@@ -38,7 +38,7 @@ class SCA_MCP_Security {
 
     public static function log($source, $status, $message) {
         global $wpdb;
-        $table = $wpdb->prefix . 'epc_logs';
+        $table = $wpdb->prefix . 'eacm_logs';
         $wpdb->insert($table, array(
             'source' => sanitize_key($source),
             'status' => sanitize_key($status),
@@ -48,7 +48,7 @@ class SCA_MCP_Security {
     }
 
     public static function redirect_notice($message, $type = 'success') {
-        $url = add_query_arg(array('page' => SCA_MCP_ADMIN_PAGE, 'epc_notice' => rawurlencode($message), 'epc_notice_type' => sanitize_key($type)), admin_url('options-general.php'));
+        $url = add_query_arg(array('page' => EACM_ADMIN_PAGE, 'eacm_notice' => rawurlencode($message), 'eacm_notice_type' => sanitize_key($type)), admin_url('options-general.php'));
         wp_safe_redirect($url);
         exit;
     }

@@ -1,30 +1,30 @@
 <?php
 /**
- * Plugin Name: Site Connector – Analytics & MCP
- * Description: اتصال عمومی وردپرس به Google Analytics 4، Search Console و ابزارهای هوش مصنوعی از طریق MCP امن؛ امکانات فروش در صورت فعال بودن WooCommerce.
- * Version: 1.3.2
+ * Plugin Name: Analytics Connector for MCP
+ * Description: Connect Google Analytics 4, Search Console, and WordPress data to MCP clients.
+ * Version: 1.4.0
  * Author: Mohammad Amin Eskandari
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Text Domain: wp-site-connector
+ * Text Domain: analytics-connector-for-mcp
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
 
 if (!defined('ABSPATH')) { exit; }
 
-define('SCA_MCP_VERSION', '1.3.2');
-define('SCA_MCP_FILE', __FILE__);
-define('SCA_MCP_DIR', plugin_dir_path(__FILE__));
-define('SCA_MCP_URL', plugin_dir_url(__FILE__));
-define('SCA_MCP_OPTION', 'epc11_settings');
-define('SCA_MCP_DB_VERSION', '1.3.0');
-define('SCA_MCP_REST_NS', 'epc/v1'); // Legacy namespace retained for existing event-tracking integrations.
-define('SCA_MCP_REST_NS', 'site-connector/v1');
-define('SCA_MCP_LEGACY_REST_NS', 'epc/v1');
-define('SCA_MCP_ADMIN_PAGE', 'wp-site-connector');
+if (!defined('EACM_VERSION')) { define('EACM_VERSION', '1.4.0'); }
+if (!defined('EACM_FILE')) { define('EACM_FILE', __FILE__); }
+if (!defined('EACM_DIR')) { define('EACM_DIR', plugin_dir_path(__FILE__)); }
+if (!defined('EACM_URL')) { define('EACM_URL', plugin_dir_url(__FILE__)); }
+if (!defined('EACM_OPTION')) { define('EACM_OPTION', 'eacm_settings'); }
+if (!defined('EACM_DB_VERSION')) { define('EACM_DB_VERSION', '1.4.0'); }
+if (!defined('EACM_REST_NS')) { define('EACM_REST_NS', 'eacm/v1'); }
+if (!defined('EACM_LEGACY_REST_NS')) { define('EACM_LEGACY_REST_NS', 'epc/v1'); }
+if (!defined('EACM_PREVIOUS_REST_NS')) { define('EACM_PREVIOUS_REST_NS', 'site-connector/v1'); }
+if (!defined('EACM_ADMIN_PAGE')) { define('EACM_ADMIN_PAGE', 'analytics-connector-for-mcp'); }
 
-final class SCA_MCP_Plugin {
+final class EACM_Plugin {
     private static $instance = null;
     private $admin;
     private $google;
@@ -38,19 +38,19 @@ final class SCA_MCP_Plugin {
     }
 
     private function __construct() {
-        require_once SCA_MCP_DIR . 'includes/class-epc-security.php';
-        require_once SCA_MCP_DIR . 'includes/class-epc-google.php';
-        require_once SCA_MCP_DIR . 'includes/class-epc-tracker.php';
-        require_once SCA_MCP_DIR . 'includes/class-epc-exporter.php';
-        require_once SCA_MCP_DIR . 'includes/class-epc-admin.php';
-        require_once SCA_MCP_DIR . 'includes/class-epc-mcp.php';
+        require_once EACM_DIR . 'includes/class-eacm-security.php';
+        require_once EACM_DIR . 'includes/class-eacm-google.php';
+        require_once EACM_DIR . 'includes/class-eacm-tracker.php';
+        require_once EACM_DIR . 'includes/class-eacm-exporter.php';
+        require_once EACM_DIR . 'includes/class-eacm-admin.php';
+        require_once EACM_DIR . 'includes/class-eacm-mcp.php';
 
         $this->migrate_settings();
-        $this->google = new SCA_MCP_Google();
-        $this->tracker = new SCA_MCP_Tracker();
-        $this->exporter = new SCA_MCP_Exporter($this->google);
-        $this->admin = new SCA_MCP_Admin($this->google, $this->exporter);
-        $this->mcp = new SCA_MCP_Server($this->google);
+        $this->google = new EACM_Google();
+        $this->tracker = new EACM_Tracker();
+        $this->exporter = new EACM_Exporter($this->google);
+        $this->admin = new EACM_Admin($this->google, $this->exporter);
+        $this->mcp = new EACM_Server($this->google);
 
         add_action('rest_api_init', array($this->tracker, 'register_routes'));
         add_action('wp_enqueue_scripts', array($this->tracker, 'enqueue'));
@@ -59,35 +59,65 @@ final class SCA_MCP_Plugin {
         add_action('admin_notices', array($this, 'woocommerce_notice'));
     }
 
+    /**
+     * Copy legacy settings and tables without deleting or modifying the originals.
+     * New values win if both the old and new options are present.
+     */
     private function migrate_settings() {
-        $installed = get_option('epc_plugin_version', '');
-        if ($installed === SCA_MCP_VERSION) { return; }
-        $s = SCA_MCP_Security::settings();
-        // Earlier releases enabled visitor tracking by default. Require a fresh opt-in on upgrade.
-        if (version_compare($installed, '1.3.1', '<')) {
-            $s['track_events'] = '';
-            $s['track_attribution'] = '';
+        $installed = get_option('eacm_plugin_version', get_option('epc_plugin_version', ''));
+        $legacy_settings = get_option('epc11_settings', null);
+        $current_settings = get_option(EACM_OPTION, null);
+
+        if (is_array($legacy_settings)) {
+            $settings = is_array($current_settings) ? array_merge($legacy_settings, $current_settings) : $legacy_settings;
+        } else {
+            $settings = is_array($current_settings) ? $current_settings : array();
         }
-        // The removed marketplace integration is no longer used. Drop its stored secret,
-        // but leave any historical marketplace database table untouched to avoid data loss.
-        unset($s['torob_token_enc']);
-        $defaults = array('mcp_enabled' => 0, 'mcp_write_enabled' => 0, 'mcp_private_read' => 0, 'mcp_token_hash' => '', 'mcp_allowed_origins' => '');
-        foreach ($defaults as $key => $value) { if (!array_key_exists($key, $s)) { $s[$key] = $value; } }
-        // Remove values that were tied to the original single-site installation.
-        if (isset($s['ga4_property_id']) && (string) $s['ga4_property_id'] === '555036943') { $s['ga4_property_id'] = ''; }
-        if (isset($s['gsc_site_url']) && strpos((string) $s['gsc_site_url'], 'electropas.com') !== false) { $s['gsc_site_url'] = home_url('/'); }
-        if (empty($s['gsc_site_url'])) { $s['gsc_site_url'] = home_url('/'); }
-        update_option(SCA_MCP_OPTION, $s, false);
-        update_option('epc_plugin_version', SCA_MCP_VERSION, false);
+
+        $defaults = array(
+            'ga4_property_id' => '',
+            'gsc_site_url' => home_url('/'),
+            'google_client_id' => '',
+            'google_client_secret_enc' => '',
+            'google_refresh_token_enc' => '',
+            'google_access_token_enc' => '',
+            'google_token_expires' => 0,
+            'mcp_enabled' => 0,
+            'mcp_write_enabled' => 0,
+            'mcp_private_read' => 0,
+            'mcp_token_hash' => '',
+            'mcp_allowed_origins' => '',
+            'track_events' => '',
+            'track_attribution' => '',
+            'selector_inquiry' => '',
+            'selector_call' => '',
+            'selector_whatsapp' => '',
+            'selector_joinchat' => '',
+            'selector_form' => '',
+        );
+        $settings = array_merge($defaults, $settings);
+        update_option(EACM_OPTION, $settings, false);
+
+        if ($installed !== EACM_VERSION || !get_option('eacm_legacy_tables_migrated')) {
+            if (self::install_storage()) {
+                update_option('eacm_legacy_tables_migrated', 1, false);
+            }
+        }
+
+        update_option('eacm_plugin_version', EACM_VERSION, false);
+        update_option('eacm_db_version', EACM_DB_VERSION, false);
     }
 
-    public static function activate() {
+    /** Create namespaced tables and copy legacy rows once; legacy tables are retained. */
+    private static function install_storage() {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
         $charset = $wpdb->get_charset_collate();
-        $events = $wpdb->prefix . 'epc_events';
-        $logs = $wpdb->prefix . 'epc_logs';
-        $sql1 = "CREATE TABLE $events (
+        $events = $wpdb->prefix . 'eacm_events';
+        $logs = $wpdb->prefix . 'eacm_logs';
+
+        $events_sql = "CREATE TABLE $events (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             event_type varchar(64) NOT NULL,
             event_time datetime NOT NULL,
@@ -104,7 +134,7 @@ final class SCA_MCP_Plugin {
             KEY event_type (event_type),
             KEY product_id (product_id)
         ) $charset;";
-        $sql3 = "CREATE TABLE $logs (
+        $logs_sql = "CREATE TABLE $logs (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             source varchar(40) NOT NULL,
             status varchar(20) NOT NULL,
@@ -114,67 +144,78 @@ final class SCA_MCP_Plugin {
             KEY source (source),
             KEY created_at (created_at)
         ) $charset;";
-        dbDelta($sql1); dbDelta($sql3);
-        if (!get_option(SCA_MCP_OPTION)) {
-            add_option(SCA_MCP_OPTION, array(
-                'ga4_property_id' => '',
-                'gsc_site_url' => home_url('/'),
-                'google_client_id' => '',
-                'google_client_secret_enc' => '',
-                'google_refresh_token_enc' => '',
-                'google_access_token_enc' => '',
-                'google_token_expires' => 0,
-                'mcp_enabled' => 0,
-                'mcp_write_enabled' => 0,
-                'mcp_private_read' => 0,
-                'mcp_token_hash' => '',
-                'mcp_allowed_origins' => '',
-                'track_events' => '',
-                'track_attribution' => '',
-                'selector_inquiry' => '',
-                'selector_call' => '',
-                'selector_whatsapp' => '',
-                'selector_joinchat' => '',
-                'selector_form' => '',
-            ), '', false);
+
+        dbDelta($events_sql);
+        dbDelta($logs_sql);
+
+        $legacy_events = $wpdb->prefix . 'epc_events';
+        $legacy_logs = $wpdb->prefix . 'epc_logs';
+        $events_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($legacy_events)));
+        $logs_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($legacy_logs)));
+
+        if ($events_exists === $legacy_events) {
+            $copied_events = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i SELECT * FROM %i", $events, $legacy_events));
+            if (false === $copied_events) { return false; }
         }
-        update_option('epc_db_version', SCA_MCP_DB_VERSION, false);
+        if ($logs_exists === $legacy_logs) {
+            $copied_logs = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i SELECT * FROM %i", $logs, $legacy_logs));
+            if (false === $copied_logs) { return false; }
+        }
+        return true;
+    }
+
+    public static function activate() {
+        $legacy_settings = get_option('epc11_settings', null);
+        $current_settings = get_option(EACM_OPTION, null);
+        if (is_array($legacy_settings)) {
+            $settings = is_array($current_settings) ? array_merge($legacy_settings, $current_settings) : $legacy_settings;
+        } else {
+            $settings = is_array($current_settings) ? $current_settings : array();
+        }
+        $defaults = array(
+            'ga4_property_id' => '', 'gsc_site_url' => home_url('/'), 'google_client_id' => '',
+            'google_client_secret_enc' => '', 'google_refresh_token_enc' => '', 'google_access_token_enc' => '',
+            'google_token_expires' => 0, 'mcp_enabled' => 0, 'mcp_write_enabled' => 0, 'mcp_private_read' => 0,
+            'mcp_token_hash' => '', 'mcp_allowed_origins' => '', 'track_events' => '', 'track_attribution' => '',
+            'selector_inquiry' => '', 'selector_call' => '', 'selector_whatsapp' => '', 'selector_joinchat' => '', 'selector_form' => '',
+        );
+        update_option(EACM_OPTION, array_merge($defaults, $settings), false);
+        if (self::install_storage()) {
+            update_option('eacm_legacy_tables_migrated', 1, false);
+        }
+        update_option('eacm_plugin_version', EACM_VERSION, false);
+        update_option('eacm_db_version', EACM_DB_VERSION, false);
     }
 
     public static function deactivate() {
+        wp_clear_scheduled_hook('eacm_daily_housekeeping');
         wp_clear_scheduled_hook('epc_daily_housekeeping');
     }
 
     public function woocommerce_notice() {
         if (!current_user_can('manage_options') || class_exists('WooCommerce')) { return; }
-        if (!isset($_GET['page']) || sanitize_key(wp_unslash($_GET['page'])) !== SCA_MCP_ADMIN_PAGE) { return; }
-        echo '<div class="notice notice-info"><p><strong>Site Connector – Analytics & MCP:</strong> امکانات عمومی سایت، محتوا، MCP و اتصال‌های گوگل فعال هستند؛ گزارش محصولات و سفارش‌ها فقط با نصب و فعال‌بودن WooCommerce در دسترس خواهد بود.</p></div>'; 
+        if (!isset($_GET['page']) || !is_scalar($_GET['page']) || sanitize_key(wp_unslash($_GET['page'])) !== EACM_ADMIN_PAGE) { return; }
+        echo '<div class="notice notice-info"><p><strong>Analytics Connector for MCP:</strong> امکانات عمومی سایت، محتوا، MCP و اتصال‌های گوگل فعال هستند؛ گزارش محصولات و سفارش‌ها فقط با نصب و فعال‌بودن WooCommerce در دسترس خواهد بود.</p></div>';
     }
 }
 
-register_activation_hook(__FILE__, array('SCA_MCP_Plugin', 'activate'));
-register_deactivation_hook(__FILE__, array('SCA_MCP_Plugin', 'deactivate'));
-add_action('plugins_loaded', array('SCA_MCP_Plugin', 'instance'));
+register_activation_hook(__FILE__, array('EACM_Plugin', 'activate'));
+register_deactivation_hook(__FILE__, array('EACM_Plugin', 'deactivate'));
+add_action('plugins_loaded', array('EACM_Plugin', 'instance'));
 
 // Declare compatibility with WP Consent API when it is installed.
 add_filter('wp_consent_api_registered_' . plugin_basename(__FILE__), '__return_true');
 
-/**
- * Add a privacy policy suggestion describing the plugin's local data handling
- * and the optional external Google and MCP integrations.
- */
-function sca_mcp_add_privacy_policy_content() {
-    if (!function_exists('wp_add_privacy_policy_content')) {
-        return;
-    }
+/** Add a privacy policy suggestion for the plugin's local data handling. */
+function eacm_add_privacy_policy_content() {
+    if (!function_exists('wp_add_privacy_policy_content')) { return; }
 
-    $content = '<p>Site Connector – Analytics & MCP keeps its analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the site\'s WP Consent API reports that the statistics category is allowed, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
-    $content .= '<p>The optional tracking feature uses the first-party cookies <code>epc_sid</code> and <code>epc_attribution</code>, which may remain in the visitor\'s browser for up to 30 days. If WooCommerce attribution is enabled, attribution values may also be stored in order metadata. Tracking is disabled by default and does not run unless a consent type is configured and the statistics category is allowed.</p>';
+    $content = '<p>Analytics Connector for MCP keeps analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the visitor has allowed the statistics category through WP Consent API, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
+    $content .= '<p>The optional tracking features use the first-party cookies <code>eacm_sid</code> and <code>eacm_attribution</code>, which may remain in the visitor\'s browser for up to 30 days. If WooCommerce attribution is enabled, attribution values may also be stored as order metadata.</p>';
     $content .= '<p>Event and attribution records are stored on this site and are not sent to the plugin author. The site owner is responsible for choosing an appropriate retention period and explaining this processing to visitors.</p>';
-    $content .= '<p>If an administrator configures Google Analytics 4 or Google Search Console, the plugin communicates with Google OAuth and reporting APIs to exchange authorization tokens and retrieve the reports requested by the administrator. Google\'s privacy information is available at <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>';
-    $content .= '<p>The MCP endpoint is disabled by default. If an administrator enables it and shares its Bearer token with an AI client, that client can request the site information allowed by the plugin\'s settings. Information returned to that client is then subject to the client provider\'s privacy practices.</p>';
+    $content .= '<p>If an administrator configures Google Analytics 4 or Google Search Console, the plugin communicates with Google OAuth and reporting APIs. Google\'s privacy information is available at <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>';
+    $content .= '<p>The MCP endpoint is disabled by default. If enabled, an external AI client holding the administrator-created Bearer token can request the site information allowed by the plugin settings.</p>';
 
-    wp_add_privacy_policy_content('Site Connector – Analytics & MCP', wp_kses_post($content));
+    wp_add_privacy_policy_content('Analytics Connector for MCP', wp_kses_post($content));
 }
-add_action('admin_init', 'sca_mcp_add_privacy_policy_content');
-
+add_action('admin_init', 'eacm_add_privacy_policy_content');

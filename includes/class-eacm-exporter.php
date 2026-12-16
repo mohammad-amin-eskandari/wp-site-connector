@@ -1,42 +1,112 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-class SCA_MCP_Exporter {
+class EACM_Exporter {
     private $google;
     public function __construct($google) {
         $this->google = $google;
-        add_action('wp_ajax_epc_export_start', array($this, 'ajax_start'));
-        add_action('wp_ajax_epc_export_step', array($this, 'ajax_step'));
-        add_action('wp_ajax_epc_export_download', array($this, 'ajax_download'));
-        add_action('wp_ajax_epc_export_cancel', array($this, 'ajax_cancel'));
+        add_action('wp_ajax_eacm_export_start', array($this, 'ajax_start'));
+        add_action('wp_ajax_eacm_export_step', array($this, 'ajax_step'));
+        add_action('wp_ajax_eacm_export_download', array($this, 'ajax_download'));
+        add_action('wp_ajax_eacm_export_cancel', array($this, 'ajax_cancel'));
     }
 
     private function zip_supported() {
-        if (class_exists('ZipArchive')) { return true; }
-        if (!class_exists('PclZip') && file_exists(ABSPATH . 'wp-admin/includes/class-pclzip.php')) {
-            require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
+        return class_exists('ZipArchive');
+    }
+
+    /** Initialize WordPress filesystem and require local access for ZipArchive. */
+    private function filesystem() {
+        global $wp_filesystem;
+        if (!function_exists('WP_Filesystem')) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
         }
-        return class_exists('PclZip') && function_exists('gzcompress');
+        if (empty($wp_filesystem)) {
+            WP_Filesystem();
+        }
+        if (empty($wp_filesystem) || !is_a($wp_filesystem, 'WP_Filesystem_Direct')) {
+            return false;
+        }
+        return $wp_filesystem;
+    }
+
+    /** Create an unguessable, access-protected working directory in uploads. */
+    private function create_job_directory() {
+        $filesystem = $this->filesystem();
+        if (!$filesystem) {
+            return new WP_Error('eacm_filesystem_unavailable', 'برای ساخت گزارش، دسترسی مستقیم و امن فایل‌سیستم وردپرس لازم است. روش فایل‌سیستم هاست را روی Direct قرار دهید.');
+        }
+
+        $uploads = wp_upload_dir();
+        if (!empty($uploads['error']) || empty($uploads['basedir'])) {
+            return new WP_Error('eacm_upload_directory', 'پوشه بارگذاری وردپرس در دسترس نیست. تنظیمات پوشه uploads را بررسی کنید.');
+        }
+
+        try {
+            $random_name = bin2hex(random_bytes(16));
+        } catch (Exception $exception) {
+            $random_name = strtolower(wp_generate_password(32, false, false));
+        }
+
+        $directory = trailingslashit($uploads['basedir']) . 'eacm-private-' . $random_name;
+        if (!$filesystem->mkdir($directory, FS_CHMOD_DIR)) {
+            return new WP_Error('eacm_temp_directory', 'ساخت پوشه خصوصی گزارش در uploads ناموفق بود.');
+        }
+
+        $index_written = $filesystem->put_contents(trailingslashit($directory) . 'index.php', '', FS_CHMOD_FILE);
+        $rules = "Options -Indexes\nDeny from all\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n";
+        $rules_written = $filesystem->put_contents(trailingslashit($directory) . '.htaccess', $rules, FS_CHMOD_FILE);
+        if (!$index_written || !$rules_written) {
+            $filesystem->delete($directory, true);
+            return new WP_Error('eacm_temp_protection', 'ایمن‌سازی پوشه موقت گزارش ناموفق بود.');
+        }
+        return $directory;
+    }
+
+    private function write_file($path, $contents) {
+        $filesystem = $this->filesystem();
+        if (!$filesystem) { return false; }
+        return $filesystem->put_contents($path, (string) $contents, FS_CHMOD_FILE);
+    }
+
+    private function csv_to_string($headers, $rows, $include_header) {
+        $stream = fopen('php://memory', 'r+');
+        if (!$stream) { return false; }
+        if ($include_header) {
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, $headers, ',', '"', '\\');
+        }
+        foreach ($rows as $row) {
+            $line = array();
+            foreach ($headers as $key) {
+                $line[] = isset($row[$key]) ? $this->csv_cell($row[$key]) : '';
+            }
+            fputcsv($stream, $line, ',', '"', '\\');
+        }
+        rewind($stream);
+        $contents = stream_get_contents($stream);
+        fclose($stream);
+        return false === $contents ? false : $contents;
     }
 
     private function check_ajax() {
         if (!current_user_can('manage_options')) { wp_send_json_error(array('message' => 'دسترسی غیرمجاز.'), 403); }
-        check_ajax_referer('epc_export_nonce', 'nonce');
+        check_ajax_referer('eacm_export_nonce', 'nonce');
     }
 
     public function ajax_start() {
         $this->check_ajax();
-        $days = isset($_POST['days']) ? absint($_POST['days']) : 365;
+        $days = isset($_POST['days']) && is_scalar($_POST['days']) ? absint(wp_unslash($_POST['days'])) : 365;
         if (!in_array($days, array(7, 30, 90, 365), true)) { $days = 365; }
         $tz = wp_timezone();
         $end = new DateTimeImmutable('yesterday', $tz);
         $start = $end->modify('-' . ($days - 1) . ' days');
         $from = $start->format('Y-m-d'); $to = $end->format('Y-m-d');
-        if (!$this->zip_supported()) { wp_send_json_error(array('message' => 'امکان ساخت ZIP روی هاست پیدا نشد. از پشتیبانی بخواهید PHP ZipArchive یا zlib را فعال کند.'), 400); }
+        if (!$this->zip_supported()) { wp_send_json_error(array('message' => 'ساخت ZIP در این هاست پشتیبانی نمی‌شود. برای دریافت گزارش ZIP، افزونه PHP ZipArchive را فعال کنید؛ فایل‌های داده بدون ZIP ساخته نمی‌شوند.'), 400); }
 
-        $job_id = 'epc_' . get_current_user_id() . '_' . strtolower(wp_generate_password(12, false, false));
-        $dir = trailingslashit(sys_get_temp_dir()) . $job_id;
-        if (!wp_mkdir_p($dir)) { wp_send_json_error(array('message' => 'ساخت پوشه موقت گزارش روی هاست ناموفق بود.'), 500); }
+        $dir = $this->create_job_directory();
+        if (is_wp_error($dir)) { wp_send_json_error(array('message' => $dir->get_error_message()), 500); }
+        $job_id = 'eacm_' . get_current_user_id() . '_' . strtolower(wp_generate_password(12, false, false));
         $tasks = array(
             array('type' => 'ga4', 'name' => 'ga4_daily'),
             array('type' => 'ga4', 'name' => 'ga4_channels'),
@@ -66,28 +136,33 @@ class SCA_MCP_Exporter {
             'error_count' => 0,
         );
         $headers = $this->headers();
-        foreach ($headers as $file => $cols) { $this->write_csv($dir . '/' . $file, $cols, array(), true); }
-        set_transient('epc_export_' . $job_id, $job, 6 * HOUR_IN_SECONDS);
+        foreach ($headers as $file => $cols) {
+            if (!$this->write_csv($dir . '/' . $file, $cols, array(), true)) {
+                $this->remove_dir($dir);
+                wp_send_json_error(array('message' => 'ایجاد فایل‌های اولیه گزارش ناموفق بود. دسترسی نوشتن پوشه uploads را بررسی کنید.'), 500);
+            }
+        }
+        set_transient('eacm_export_' . $job_id, $job, 6 * HOUR_IN_SECONDS);
         wp_send_json_success(array('job_id' => $job_id, 'message' => 'گزارش ایجاد شد و دریافت اطلاعات آغاز می‌شود.', 'total' => count($tasks)));
     }
 
     public function ajax_step() {
         $this->check_ajax();
-        $job_id = isset($_POST['job_id']) ? sanitize_text_field(wp_unslash($_POST['job_id'])) : '';
-        $job = get_transient('epc_export_' . $job_id);
+        $job_id = isset($_POST['job_id']) && is_scalar($_POST['job_id']) ? sanitize_text_field(wp_unslash($_POST['job_id'])) : '';
+        $job = get_transient('eacm_export_' . $job_id);
         if (!$job || !is_array($job) || (int) $job['user_id'] !== get_current_user_id()) { wp_send_json_error(array('message' => 'گزارش پیدا نشد یا منقضی شده است.'), 404); }
         if ($job['status'] === 'complete') { wp_send_json_success($this->job_response($job)); }
         if ($job['status'] !== 'running') { wp_send_json_error(array('message' => 'گزارش در حال اجرا نیست.'), 400); }
 
         @set_time_limit(45);
         $task = isset($job['tasks'][$job['index']]) ? $job['tasks'][$job['index']] : null;
-        if (!$task) { $job['status'] = 'failed'; $job['message'] = 'مراحل گزارش به پایان نرسیدند.'; set_transient('epc_export_' . $job_id, $job, 6 * HOUR_IN_SECONDS); wp_send_json_error(array('message' => $job['message'])); }
+        if (!$task) { $job['status'] = 'failed'; $job['message'] = 'مراحل گزارش به پایان نرسیدند.'; set_transient('eacm_export_' . $job_id, $job, 6 * HOUR_IN_SECONDS); wp_send_json_error(array('message' => $job['message'])); }
         $result = $this->process_task($job, $task);
         if (is_wp_error($result)) {
             $job['error_count']++;
             if (count($job['notes']) < 60) { $job['notes'][] = $task['name'] . ': ' . $result->get_error_message(); }
             $this->mark_source_error($job, $task['type']);
-            SCA_MCP_Security::log($task['type'], 'error', $task['name'] . ': ' . $result->get_error_message());
+            EACM_Security::log($task['type'], 'error', $task['name'] . ': ' . $result->get_error_message());
             if ($task['type'] === 'finalize') {
                 $job['status'] = 'failed';
                 $job['message'] = 'ساخت فایل ZIP نهایی ناموفق بود: ' . $result->get_error_message();
@@ -105,7 +180,7 @@ class SCA_MCP_Exporter {
             $job['status'] = 'complete';
             $job['completed_at'] = current_time('mysql');
         }
-        set_transient('epc_export_' . $job_id, $job, 6 * HOUR_IN_SECONDS);
+        set_transient('eacm_export_' . $job_id, $job, 6 * HOUR_IN_SECONDS);
         wp_send_json_success($this->job_response($job));
     }
 
@@ -117,7 +192,7 @@ class SCA_MCP_Exporter {
         if ($job['status'] === 'complete') { $progress = 100; }
         $download = '';
         if ($job['status'] === 'complete' && !empty($job['zip_path']) && file_exists($job['zip_path'])) {
-            $download = add_query_arg(array('action' => 'epc_export_download', 'job_id' => rawurlencode($job['id']), '_wpnonce' => wp_create_nonce('epc_download_' . $job['id'])), admin_url('admin-ajax.php'));
+            $download = add_query_arg(array('action' => 'eacm_export_download', 'job_id' => rawurlencode($job['id']), '_wpnonce' => wp_create_nonce('eacm_download_' . $job['id'])), admin_url('admin-ajax.php'));
         }
         return array('status' => $job['status'], 'progress' => $progress, 'index' => $job['index'], 'total' => $total, 'message' => $job['message'], 'download_url' => $download, 'errors' => $job['error_count'], 'notes' => array_slice($job['notes'], -5));
     }
@@ -148,7 +223,7 @@ class SCA_MCP_Exporter {
             case 'events': return $this->process_events($job);
             case 'finalize': return $this->finalize($job);
         }
-        return new WP_Error('epc_unknown_task', 'مرحله ناشناخته گزارش.');
+        return new WP_Error('eacm_unknown_task', 'مرحله ناشناخته گزارش.');
     }
 
     private function process_ga4(&$job, $name) {
@@ -175,7 +250,9 @@ class SCA_MCP_Exporter {
             unset($ga_row);
         }
         $file = $name . '.csv';
-        $this->append_rows($job['dir'] . '/' . $file, $data['rows'], $spec[0], $spec[1]);
+        if (!$this->append_rows($job['dir'] . '/' . $file, $data['rows'], $spec[0], $spec[1])) {
+            return new WP_Error('eacm_ga4_write', 'نوشتن فایل گزارش GA4 ناموفق بود.');
+        }
         $job['files'][$file] = count($data['rows']);
         $this->mark_source_success($job, 'ga4');
         if (!empty($data['metadata']['truncated'])) { $job['notes'][] = $name . ': سقف ردیف API اعمال شد؛ خروجی ممکن است ناقص باشد.'; }
@@ -196,7 +273,9 @@ class SCA_MCP_Exporter {
         $data = $this->google->run_gsc_query($dims, $job['from'], $job['to'], 100000);
         if (is_wp_error($data)) { return $data; }
         $file = $name . '.csv';
-        $this->append_rows($job['dir'] . '/' . $file, $data['rows'], $dims, array('clicks','impressions','ctr','position'));
+        if (!$this->append_rows($job['dir'] . '/' . $file, $data['rows'], $dims, array('clicks','impressions','ctr','position'))) {
+            return new WP_Error('eacm_gsc_write', 'نوشتن فایل گزارش Search Console ناموفق بود.');
+        }
         $job['files'][$file] = count($data['rows']);
         $this->mark_source_success($job, 'gsc');
         if (!empty($data['metadata']['truncated'])) { $job['notes'][] = $name . ': سقف ردیف گزارش اعمال شد؛ داده‌های تفصیلی ممکن است ناقص باشند.'; }
@@ -205,7 +284,7 @@ class SCA_MCP_Exporter {
 
     private function process_sales(&$job) {
         if (!function_exists('wc_get_orders')) {
-            $this->write_sales_files($job);
+            if (!$this->write_sales_files($job)) { return new WP_Error('eacm_sales_write', 'نوشتن فایل‌های گزارش فروش ناموفق بود.'); }
             $job['sources']['woocommerce'] = 'not_installed';
             $job['files']['orders_daily.csv'] = 0;
             $job['files']['product_sales.csv'] = 0;
@@ -230,7 +309,7 @@ class SCA_MCP_Exporter {
             $job['sales_page']++;
             return 'در حال پردازش سفارش‌های ووکامرس؛ صفحه ' . $page . ' تمام شد.';
         }
-        $this->write_sales_files($job);
+        if (!$this->write_sales_files($job)) { return new WP_Error('eacm_sales_write', 'نوشتن فایل‌های گزارش فروش ناموفق بود.'); }
         $this->mark_source_success($job, 'woocommerce');
         $job['files']['orders_daily.csv'] = count($job['sales_agg']);
         $job['files']['product_sales.csv'] = count($job['sales_products']);
@@ -298,9 +377,13 @@ class SCA_MCP_Exporter {
             $job['sales_agg'][$date]['net_received'] += ($total - $refund);
         }
         if ($revenue_eligible) {
-            $source = $order->get_meta('_epc_utm_source', true);
-            $medium = $order->get_meta('_epc_utm_medium', true);
-            $referrer = $order->get_meta('_epc_referrer_host', true);
+            $source = $order->get_meta('_eacm_utm_source', true);
+            $medium = $order->get_meta('_eacm_utm_medium', true);
+            $referrer = $order->get_meta('_eacm_referrer_host', true);
+            // Continue reading order attribution metadata saved by earlier releases.
+            if (!$source) { $source = $order->get_meta('_epc_utm_source', true); }
+            if (!$medium) { $medium = $order->get_meta('_epc_utm_medium', true); }
+            if (!$referrer) { $referrer = $order->get_meta('_epc_referrer_host', true); }
             if (!$source) {
                 if (stripos($referrer, 'google.') !== false) { $source = 'google'; $medium = 'organic'; }
                 elseif (!$referrer) { $source = 'direct'; $medium = 'none'; }
@@ -315,19 +398,22 @@ class SCA_MCP_Exporter {
     }
 
     private function write_sales_files(&$job) {
-        $this->write_csv($job['dir'] . '/orders_daily.csv', array('date','orders','paid_orders','refunded_orders','cancelled_orders','failed_orders','items_subtotal','items_total','discount_total','shipping_total','tax_total','order_total','refund_total','net_received'), array_values($job['sales_agg']), true);
-        $this->write_csv($job['dir'] . '/product_sales.csv', array('product_id','variation_id','sku','product_name','quantity','items_subtotal','items_total','discount','refunded_items'), array_values($job['sales_products']), true);
-        $this->write_csv($job['dir'] . '/category_sales.csv', array('category_id','category_name','quantity','items_total'), array_values($job['sales_categories']), true);
-        $this->write_csv($job['dir'] . '/sales_channels.csv', array('source','medium','orders','revenue','refunds'), array_values($job['sales_channels']), true);
+        $written = array();
+        $written[] = $this->write_csv($job['dir'] . '/orders_daily.csv', array('date','orders','paid_orders','refunded_orders','cancelled_orders','failed_orders','items_subtotal','items_total','discount_total','shipping_total','tax_total','order_total','refund_total','net_received'), array_values($job['sales_agg']), true);
+        $written[] = $this->write_csv($job['dir'] . '/product_sales.csv', array('product_id','variation_id','sku','product_name','quantity','items_subtotal','items_total','discount','refunded_items'), array_values($job['sales_products']), true);
+        $written[] = $this->write_csv($job['dir'] . '/category_sales.csv', array('category_id','category_name','quantity','items_total'), array_values($job['sales_categories']), true);
+        $written[] = $this->write_csv($job['dir'] . '/sales_channels.csv', array('source','medium','orders','revenue','refunds'), array_values($job['sales_channels']), true);
+        return !in_array(false, $written, true);
     }
 
     private function process_events(&$job) {
         global $wpdb;
-        $table = $wpdb->prefix . 'epc_events';
-        $daily = $wpdb->get_results($wpdb->prepare("SELECT event_date AS date, event_type, COUNT(*) AS event_count FROM $table WHERE event_date BETWEEN %s AND %s GROUP BY event_date,event_type ORDER BY event_date,event_type", $job['from'], $job['to']), ARRAY_A);
-        $pages = $wpdb->get_results($wpdb->prepare("SELECT event_type,page_path,product_id,COUNT(*) AS event_count FROM $table WHERE event_date BETWEEN %s AND %s GROUP BY event_type,page_path,product_id ORDER BY event_count DESC", $job['from'], $job['to']), ARRAY_A);
-        $this->write_csv($job['dir'] . '/site_events_daily.csv', array('date','event_type','event_count'), is_array($daily) ? $daily : array(), true);
-        $this->write_csv($job['dir'] . '/site_events_pages.csv', array('event_type','page_path','product_id','event_count'), is_array($pages) ? $pages : array(), true);
+        $table = $wpdb->prefix . 'eacm_events';
+        $daily = $wpdb->get_results($wpdb->prepare("SELECT event_date AS date, event_type, COUNT(*) AS event_count FROM %i WHERE event_date BETWEEN %s AND %s GROUP BY event_date,event_type ORDER BY event_date,event_type", $table, $job['from'], $job['to']), ARRAY_A);
+        $pages = $wpdb->get_results($wpdb->prepare("SELECT event_type,page_path,product_id,COUNT(*) AS event_count FROM %i WHERE event_date BETWEEN %s AND %s GROUP BY event_type,page_path,product_id ORDER BY event_count DESC", $table, $job['from'], $job['to']), ARRAY_A);
+        $daily_written = $this->write_csv($job['dir'] . '/site_events_daily.csv', array('date','event_type','event_count'), is_array($daily) ? $daily : array(), true);
+        $pages_written = $this->write_csv($job['dir'] . '/site_events_pages.csv', array('event_type','page_path','product_id','event_count'), is_array($pages) ? $pages : array(), true);
+        if (!$daily_written || !$pages_written) { return new WP_Error('eacm_events_write', 'نوشتن فایل‌های رویداد ناموفق بود.'); }
         $job['files']['site_events_daily.csv'] = is_array($daily) ? count($daily) : 0;
         $job['files']['site_events_pages.csv'] = is_array($pages) ? count($pages) : 0;
         $job['sources']['site_events'] = 'success';
@@ -360,30 +446,25 @@ class SCA_MCP_Exporter {
     }
 
     private function append_rows($path, $rows, $dimensions = array(), $metrics = array()) {
-        if (!file_exists($path)) {
-            $headers = array_merge($dimensions, $metrics);
-            $this->write_csv($path, $headers, array(), true);
-        }
-        if (!$rows) { return; }
-        $fp = fopen($path, 'ab'); if (!$fp) { return; }
-        foreach ($rows as $row) {
-            $line = array();
-            foreach (array_merge($dimensions, $metrics) as $key) { $line[] = isset($row[$key]) ? $this->csv_cell($row[$key]) : ''; }
-            fputcsv($fp, $line);
-        }
-        fclose($fp);
+        $headers = array_merge($dimensions, $metrics);
+        if (!file_exists($path) && !$this->write_csv($path, $headers, array(), true)) { return false; }
+        if (!$rows) { return true; }
+        $filesystem = $this->filesystem();
+        if (!$filesystem) { return false; }
+        $existing = $filesystem->get_contents($path);
+        if (false === $existing) { return false; }
+        $append = $this->csv_to_string($headers, $rows, false);
+        if (false === $append) { return false; }
+        return $this->write_file($path, $existing . $append);
     }
 
     private function write_csv($path, $headers, $rows, $overwrite = false) {
-        if (!$overwrite && file_exists($path)) { $this->append_rows($path, $rows, $headers, array()); return; }
-        $fp = fopen($path, 'wb'); if (!$fp) { return; }
-        fwrite($fp, "\xEF\xBB\xBF");
-        fputcsv($fp, $headers);
-        foreach ($rows as $row) {
-            $line = array(); foreach ($headers as $key) { $line[] = isset($row[$key]) ? $this->csv_cell($row[$key]) : ''; }
-            fputcsv($fp, $line);
+        if (!$overwrite && file_exists($path)) {
+            return $this->append_rows($path, $rows, $headers, array());
         }
-        fclose($fp);
+        $contents = $this->csv_to_string($headers, $rows, true);
+        if (false === $contents) { return false; }
+        return $this->write_file($path, $contents);
     }
 
     private function csv_cell($value) {
@@ -394,19 +475,22 @@ class SCA_MCP_Exporter {
     }
 
     private function write_json($path, $data) {
-        file_put_contents($path, wp_json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+        $json = wp_json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        return false !== $json && $this->write_file($path, $json);
     }
 
     private function finalize(&$job) {
-        if (!is_dir($job['dir'] . '/summary')) { wp_mkdir_p($job['dir'] . '/summary'); }
-        if (!is_dir($job['dir'] . '/schemas')) { wp_mkdir_p($job['dir'] . '/schemas'); }
+        $filesystem = $this->filesystem();
+        if (!$filesystem) { return new WP_Error('eacm_filesystem_unavailable', 'فایل‌سیستم گزارش در دسترس نیست.'); }
+        if (!is_dir($job['dir'] . '/summary') && !$filesystem->mkdir($job['dir'] . '/summary', FS_CHMOD_DIR)) { return new WP_Error('eacm_report_directory', 'ساخت پوشه summary ناموفق بود.'); }
+        if (!is_dir($job['dir'] . '/schemas') && !$filesystem->mkdir($job['dir'] . '/schemas', FS_CHMOD_DIR)) { return new WP_Error('eacm_report_directory', 'ساخت پوشه schemas ناموفق بود.'); }
         $overview = array(
-            'project' => get_bloginfo('name'), 'site_url' => home_url('/'), 'plugin_version' => SCA_MCP_VERSION, 'schema_version' => '1.0',
+            'project' => get_bloginfo('name'), 'site_url' => home_url('/'), 'plugin_version' => EACM_VERSION, 'schema_version' => '1.0',
             'report_period' => array('from' => $job['from'], 'to_requested' => $job['to'], 'timezone' => isset($job['timezone']) ? $job['timezone'] : wp_timezone_string(), 'days_requested' => $job['days']),
             'generated_at' => current_time('mysql'), 'sources' => $job['sources'], 'file_rows' => $job['files'],
             'errors_count' => $job['error_count'], 'notes' => $job['notes'],
         );
-        $this->write_json($job['dir'] . '/summary/overview.json', $overview);
+        if (!$this->write_json($job['dir'] . '/summary/overview.json', $overview)) { return new WP_Error('eacm_report_write', 'نوشتن فایل خلاصه گزارش ناموفق بود.'); }
         $key_metrics = array(
             'period' => array('from' => $job['from'], 'to_requested' => $job['to']),
             'gsc_clicks_sum_daily' => $this->sum_csv_column($job['dir'] . '/gsc_daily.csv', 'clicks'),
@@ -417,7 +501,7 @@ class SCA_MCP_Exporter {
             'woocommerce_net_received_sum' => $this->sum_csv_column($job['dir'] . '/orders_daily.csv', 'net_received'),
             'notes' => array('activeUsers is not summed into a period-unique user count; daily unique-user values overlap.', 'CTR and average position must be calculated from raw totals/weighted impressions, not by taking a simple average of daily values.')
         );
-        $this->write_json($job['dir'] . '/summary/key_metrics.json', $key_metrics);
+        if (!$this->write_json($job['dir'] . '/summary/key_metrics.json', $key_metrics)) { return new WP_Error('eacm_report_write', 'نوشتن شاخص‌های کلیدی گزارش ناموفق بود.'); }
         $coverage = array(
             'ga4_daily' => $this->date_coverage($job['dir'] . '/ga4_daily.csv'),
             'gsc_daily' => $this->date_coverage($job['dir'] . '/gsc_daily.csv'),
@@ -425,8 +509,8 @@ class SCA_MCP_Exporter {
         );
         $included_sections = array('seo', 'traffic', 'site_events');
         if (isset($job['sources']['woocommerce']) && $job['sources']['woocommerce'] !== 'not_installed') { $included_sections[] = 'sales'; }
-        $this->write_json($job['dir'] . '/manifest.json', array('name' => get_bloginfo('name') . ' – Site Analytics Report', 'schema_version' => '1.0', 'plugin_version' => SCA_MCP_VERSION, 'period' => $overview['report_period'], 'generated_at' => $overview['generated_at'], 'included_sections' => $included_sections, 'sources' => $job['sources'], 'coverage' => $coverage, 'files' => $job['files'], 'notes' => $job['notes']));
-        $this->write_json($job['dir'] . '/data_quality.json', array(
+        if (!$this->write_json($job['dir'] . '/manifest.json', array('name' => get_bloginfo('name') . ' – Site Analytics Report', 'schema_version' => '1.0', 'plugin_version' => EACM_VERSION, 'period' => $overview['report_period'], 'generated_at' => $overview['generated_at'], 'included_sections' => $included_sections, 'sources' => $job['sources'], 'coverage' => $coverage, 'files' => $job['files'], 'notes' => $job['notes']))) { return new WP_Error('eacm_report_write', 'نوشتن manifest گزارش ناموفق بود.'); }
+        if (!$this->write_json($job['dir'] . '/data_quality.json', array(
             'status' => ($job['error_count'] || !empty($job['notes']) || count(array_filter($job['sources'], function($v){ return $v !== 'success' && $v !== 'not_installed'; })) > 0) ? 'partial' : 'completed',
             'sources' => $job['sources'],
             'coverage' => $coverage,
@@ -439,35 +523,34 @@ class SCA_MCP_Exporter {
                 'form_submit_attempt is only a submission attempt, not proof of successful form delivery.',
                 'Blank or missing values mean unavailable/not returned, not numeric zero.'
             )
-        ));
-        $this->write_json($job['dir'] . '/schemas/data_dictionary.json', $this->data_dictionary());
-        $this->write_text($job['dir'] . '/summary/executive_summary.md', $this->summary_markdown($overview));
-        $this->write_text($job['dir'] . '/README_FA.md', $this->readme_markdown($overview));
-        $this->write_text($job['dir'] . '/AI_ANALYSIS_GUIDE.md', $this->ai_guide());
+        ))) { return new WP_Error('eacm_report_write', 'نوشتن فایل کیفیت داده گزارش ناموفق بود.'); }
+        $summary_files_written = array(
+            $this->write_json($job['dir'] . '/schemas/data_dictionary.json', $this->data_dictionary()),
+            $this->write_text($job['dir'] . '/summary/executive_summary.md', $this->summary_markdown($overview)),
+            $this->write_text($job['dir'] . '/README_FA.md', $this->readme_markdown($overview)),
+            $this->write_text($job['dir'] . '/AI_ANALYSIS_GUIDE.md', $this->ai_guide()),
+        );
+        if (in_array(false, $summary_files_written, true)) { return new WP_Error('eacm_report_write', 'نوشتن یکی از فایل‌های تکمیلی گزارش ناموفق بود.'); }
         $zip_path = $job['dir'] . '/Site_Analytics_Report_' . $job['days'] . 'D_' . str_replace('-', '', $job['to']) . '.zip';
         $file_paths = array();
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($job['dir'], FilesystemIterator::SKIP_DOTS));
         foreach ($iterator as $file) {
             if ($file->isFile() && $file->getPathname() !== $zip_path) { $file_paths[] = $file->getPathname(); }
         }
-        if (class_exists('ZipArchive')) {
-            $zip = new ZipArchive();
-            $open = $zip->open($zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
-            if ($open !== true) { return new WP_Error('epc_zip_open', 'ساخت فایل ZIP ناموفق بود.'); }
-            foreach ($file_paths as $path) {
-                $relative = substr($path, strlen($job['dir']) + 1);
-                $zip->addFile($path, 'Site_Analytics_Report/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative));
+        $zip = new ZipArchive();
+        $open = $zip->open($zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        if (true !== $open) { return new WP_Error('eacm_zip_open', 'ساخت فایل ZIP ناموفق بود.'); }
+        foreach ($file_paths as $path) {
+            if (in_array(basename($path), array('.htaccess', 'index.php'), true)) { continue; }
+            $relative = substr($path, strlen($job['dir']) + 1);
+            if (!$zip->addFile($path, 'Site_Analytics_Report/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative))) {
+                $zip->close();
+                return new WP_Error('eacm_zip_add_file', 'افزودن یکی از فایل‌های گزارش به ZIP ناموفق بود.');
             }
-            $zip->close();
-        } else {
-            $pcl_file = ABSPATH . 'wp-admin/includes/class-pclzip.php';
-            if (!class_exists('PclZip') && file_exists($pcl_file)) { require_once $pcl_file; }
-            if (!class_exists('PclZip')) { return new WP_Error('epc_zip_missing', 'نه ZipArchive و نه PclZip وردپرس در دسترس نیست.'); }
-            $archive = new PclZip($zip_path);
-            $created = $archive->create($file_paths, PCLZIP_OPT_REMOVE_PATH, $job['dir'], PCLZIP_OPT_ADD_PATH, 'Site_Analytics_Report');
-            if ($created === 0) { return new WP_Error('epc_zip_pclzip', 'خطای PclZip: ' . $archive->errorInfo(true)); }
         }
-        if (!file_exists($zip_path)) { return new WP_Error('epc_zip_missing', 'فایل ZIP تولید نشد.'); }
+        if (!$zip->close() || !file_exists($zip_path)) {
+            return new WP_Error('eacm_zip_missing', 'فایل ZIP نهایی ساخته نشد.');
+        }
         $job['zip_path'] = $zip_path;
         $job['message'] = 'گزارش آماده دانلود است.';
         return true;
@@ -476,33 +559,33 @@ class SCA_MCP_Exporter {
     private function sum_csv_column($path, $column) {
         if (!file_exists($path)) { return null; }
         $fp = fopen($path, 'rb'); if (!$fp) { return null; }
-        $headers = fgetcsv($fp); if (!$headers) { fclose($fp); return null; }
+        $headers = fgetcsv($fp, 0, ',', '"', '\\'); if (!$headers) { fclose($fp); return null; }
         $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]);
         $index = array_search($column, $headers, true);
         if ($index === false) { fclose($fp); return null; }
         $sum = 0; $seen = false;
-        while (($row = fgetcsv($fp)) !== false) { if (isset($row[$index]) && is_numeric($row[$index])) { $sum += (float) $row[$index]; $seen = true; } }
+        while (($row = fgetcsv($fp, 0, ',', '"', '\\')) !== false) { if (isset($row[$index]) && is_numeric($row[$index])) { $sum += (float) $row[$index]; $seen = true; } }
         fclose($fp); return $seen ? $sum : null;
     }
 
     private function date_coverage($path) {
         if (!file_exists($path)) { return array('from' => null, 'to' => null, 'rows' => 0); }
         $fp = fopen($path, 'rb'); if (!$fp) { return array('from' => null, 'to' => null, 'rows' => 0); }
-        $headers = fgetcsv($fp); if (!$headers) { fclose($fp); return array('from' => null, 'to' => null, 'rows' => 0); }
+        $headers = fgetcsv($fp, 0, ',', '"', '\\'); if (!$headers) { fclose($fp); return array('from' => null, 'to' => null, 'rows' => 0); }
         $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]);
         $index = array_search('date', $headers, true); if ($index === false) { fclose($fp); return array('from' => null, 'to' => null, 'rows' => 0); }
         $min = null; $max = null; $count = 0;
-        while (($row = fgetcsv($fp)) !== false) {
+        while (($row = fgetcsv($fp, 0, ',', '"', '\\')) !== false) {
             if (empty($row[$index]) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $row[$index])) { continue; }
             $date = $row[$index]; $min = $min === null || $date < $min ? $date : $min; $max = $max === null || $date > $max ? $date : $max; $count++;
         }
         fclose($fp); return array('from' => $min, 'to' => $max, 'rows' => $count);
     }
 
-    private function write_text($path, $text) { file_put_contents($path, $text); }
+    private function write_text($path, $text) { return $this->write_file($path, $text); }
 
     private function summary_markdown($o) {
-        $lines = array('# خلاصه مدیریتی گزارش سایت', '', '- بازه: ' . $o['report_period']['from'] . ' تا ' . $o['report_period']['to_requested'], '- منطقه زمانی: ' . $o['report_period']['timezone'], '- نسخه افزونه: ' . SCA_MCP_VERSION, '', '## وضعیت منابع');
+        $lines = array('# خلاصه مدیریتی گزارش سایت', '', '- بازه: ' . $o['report_period']['from'] . ' تا ' . $o['report_period']['to_requested'], '- منطقه زمانی: ' . $o['report_period']['timezone'], '- نسخه افزونه: ' . EACM_VERSION, '', '## وضعیت منابع');
         foreach ($o['sources'] as $k => $v) { $lines[] = '- ' . $k . ': ' . $v; }
         $lines[] = ''; $lines[] = '## تعداد ردیف فایل‌ها';
         foreach ($o['file_rows'] as $k => $v) { $lines[] = '- ' . $k . ': ' . $v; }
@@ -543,32 +626,55 @@ class SCA_MCP_Exporter {
 
     public function ajax_download() {
         if (!current_user_can('manage_options')) { wp_die('دسترسی غیرمجاز.', 403); }
-        $job_id = isset($_GET['job_id']) ? sanitize_text_field(wp_unslash($_GET['job_id'])) : '';
-        check_admin_referer('epc_download_' . $job_id);
-        $job = get_transient('epc_export_' . $job_id);
-        if (!$job || (int) $job['user_id'] !== get_current_user_id() || empty($job['zip_path']) || !file_exists($job['zip_path'])) { wp_die('فایل گزارش در دسترس نیست یا منقضی شده است.', 404); }
+        $job_id = isset($_GET['job_id']) && is_scalar($_GET['job_id']) ? sanitize_text_field(wp_unslash($_GET['job_id'])) : '';
+        if (!preg_match('/^eacm_[0-9]+_[a-z0-9]{12}$/', $job_id)) { wp_die('شناسه گزارش معتبر نیست.', 400); }
+        check_admin_referer('eacm_download_' . $job_id);
+        $job = get_transient('eacm_export_' . $job_id);
+        if (!is_array($job) || !isset($job['user_id']) || (int) $job['user_id'] !== get_current_user_id()) {
+            wp_die('فایل گزارش در دسترس نیست یا منقضی شده است.', 404);
+        }
+        $uploads = wp_upload_dir();
+        $base_directory = isset($uploads['basedir']) ? realpath($uploads['basedir']) : false;
+        $job_directory = !empty($job['dir']) && is_string($job['dir']) ? realpath($job['dir']) : false;
+        $zip_path = !empty($job['zip_path']) && is_string($job['zip_path']) ? realpath($job['zip_path']) : false;
+        $valid_directory = $base_directory && $job_directory && 0 === strpos($job_directory, trailingslashit($base_directory)) && 0 === strpos(basename($job_directory), 'eacm-private-');
+        $valid_zip = $valid_directory && $zip_path && 0 === strpos($zip_path, trailingslashit($job_directory)) && is_file($zip_path);
+        if (!$valid_zip) {
+            wp_die('فایل گزارش در دسترس نیست یا منقضی شده است.', 404);
+        }
+
         nocache_headers();
         header('Content-Type: application/zip');
-        header('Content-Disposition: attachment; filename="' . basename($job['zip_path']) . '"');
-        header('Content-Length: ' . filesize($job['zip_path']));
-        readfile($job['zip_path']);
-        $this->remove_dir($job['dir']);
-        delete_transient('epc_export_' . $job_id);
+        header('Content-Disposition: attachment; filename="' . sanitize_file_name(basename($zip_path)) . '"');
+        header('Content-Length: ' . filesize($zip_path));
+        readfile($zip_path);
+        wp_delete_file($zip_path);
+        $this->remove_dir($job_directory);
+        delete_transient('eacm_export_' . $job_id);
         exit;
     }
 
     public function ajax_cancel() {
         $this->check_ajax();
-        $job_id = isset($_POST['job_id']) ? sanitize_text_field(wp_unslash($_POST['job_id'])) : '';
-        $job = get_transient('epc_export_' . $job_id);
-        if ($job && (int) $job['user_id'] === get_current_user_id()) { $this->remove_dir($job['dir']); delete_transient('epc_export_' . $job_id); }
+        $job_id = isset($_POST['job_id']) && is_scalar($_POST['job_id']) ? sanitize_text_field(wp_unslash($_POST['job_id'])) : '';
+        $job = get_transient('eacm_export_' . $job_id);
+        if ($job && is_array($job) && (int) $job['user_id'] === get_current_user_id()) {
+            $this->remove_dir(isset($job['dir']) ? $job['dir'] : '');
+            delete_transient('eacm_export_' . $job_id);
+        }
         wp_send_json_success(array('message' => 'گزارش لغو شد.'));
     }
 
-    private function remove_dir($dir) {
-        if (!$dir || strpos($dir, sys_get_temp_dir()) !== 0 || !is_dir($dir)) { return; }
-        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
-        foreach ($it as $file) { if ($file->isDir()) { @rmdir($file->getPathname()); } else { @unlink($file->getPathname()); } }
-        @rmdir($dir);
+    private function remove_dir($directory) {
+        if (!$directory || !is_dir($directory)) { return; }
+        $uploads = wp_upload_dir();
+        $base_directory = isset($uploads['basedir']) ? realpath($uploads['basedir']) : false;
+        $real_directory = realpath($directory);
+        if (!$base_directory || !$real_directory || 0 !== strpos($real_directory, trailingslashit($base_directory)) || 0 !== strpos(basename($real_directory), 'eacm-private-')) {
+            return;
+        }
+        $filesystem = $this->filesystem();
+        if ($filesystem) { $filesystem->delete($real_directory, true); }
     }
+
 }

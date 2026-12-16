@@ -1,18 +1,18 @@
-=== Site Connector – Analytics & MCP ===
+=== Analytics Connector for MCP ===
 Contributors: mohammadamineskandari
 Tags: analytics, google-analytics, search-console, mcp, woocommerce
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-اتصال GA4، سرچ کنسول و MCP امن برای گزارش و داده‌های سایت.
+Connect Google Analytics 4, Search Console, WordPress, and optional WooCommerce data to MCP clients.
 
 == Description ==
 
-Site Connector – Analytics & MCP helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
+Analytics Connector for MCP helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
 
 * Connect Google Analytics 4 and Google Search Console using administrator-configured OAuth 2.0 credentials and read-only scopes.
 * Export analytics, search performance, and optional WooCommerce reports as ZIP, CSV, and JSON.
@@ -22,13 +22,13 @@ Site Connector – Analytics & MCP helps site administrators connect Google Anal
 * Keep MCP disabled by default. Private content access and content-writing tools are separately controlled by administrator settings.
 * WooCommerce is optional. Core site, Google, and MCP features can operate without it.
 
-Visitor event tracking and attribution are disabled by default. When enabled, they run only when a consent manager has configured a consent type through WP Consent API and the visitor is allowed the statistics category. The WP Consent API integration alone does not display a consent banner; use a compatible consent-management plugin. The plugin also supports consent managers that define the consent type in JavaScript.
+Visitor event tracking and attribution are disabled by default. When enabled, the relevant script runs only after the visitor allows the statistics category through a compatible WP Consent API consent manager. The WP Consent API integration does not display a consent banner; install and configure a compatible consent-management plugin.
 
 == Installation ==
 
-1. Upload the site-analytics-mcp-connector folder to the /wp-content/plugins/ directory, or install the ZIP through the WordPress Plugins screen.
-2. Activate Site Connector – Analytics & MCP from the Plugins screen.
-3. Open Settings → Site Connector.
+1. Upload the `analytics-connector-for-mcp` folder to the `/wp-content/plugins/` directory, or install the ZIP through the WordPress Plugins screen.
+2. Activate Analytics Connector for MCP from the Plugins screen.
+3. Open Settings -> Analytics Connector for MCP.
 4. To connect Google services, enter your Google OAuth Client ID and Client Secret, save the settings, and complete the Google authorization flow.
 5. To use MCP, enable the endpoint, generate a Bearer token, and configure a compatible MCP client with the endpoint and token.
 6. To use visitor event tracking, install and configure a consent-management plugin that supports WP Consent API. Then explicitly enable the desired tracking options in the plugin settings.
@@ -39,11 +39,11 @@ WooCommerce is required only for product and order reporting and order attributi
 
 = Is visitor tracking enabled after installation? =
 
-No. Event tracking and attribution are disabled by default. An administrator must enable them, and the site must have a configured WP Consent API consent type that allows the visitor's statistics category.
+No. Event tracking and attribution are disabled by default. An administrator must enable them, and the visitor must allow the statistics category through WP Consent API.
 
-= Does Site Connector – Analytics & MCP display a cookie banner? =
+= Does the plugin display a cookie banner? =
 
-No. It reads consent from WP Consent API. Install and configure a compatible consent-management plugin to collect and manage visitor choices. If the consent manager defines its consent type in JavaScript, tracking waits for the API's consent-type-defined event.
+No. It reads consent from WP Consent API. Install and configure a compatible consent-management plugin to collect and manage visitor choices.
 
 = Does the plugin send visitor analytics to its developer? =
 
@@ -66,7 +66,7 @@ Writing tools are optional and disabled by default. An administrator must explic
 The following applies when the relevant optional features are enabled:
 
 * Visitor event tracking: With administrator opt-in and valid statistics consent through WP Consent API, the plugin can record event type, timestamp, page path, product ID, a random session identifier, referring domain, and UTM source, medium, and campaign values.
-* Cookies: The tracking script may set first-party cookies named epc_sid and epc_attribution. They can remain in the visitor's browser for up to 30 days. When statistics consent is withdrawn during a page session, the script stops recording events and removes these cookies.
+* Cookies: The optional tracking features may set first-party cookies named `eacm_sid` and `eacm_attribution`. They can remain in the visitor's browser for up to 30 days. When statistics consent is withdrawn, the scripts stop recording events and remove these cookies.
 * Storage: Event records are stored in a custom table in the site's WordPress database. If WooCommerce attribution is enabled, attribution values may also be stored as order metadata. The site owner controls the database and its retention.
 * Google services: When an administrator configures and authorizes Google Analytics 4 or Search Console, the plugin sends OAuth authorization/token requests and report queries to Google APIs. See Google's Privacy Policy: https://policies.google.com/privacy.
 * MCP: The endpoint is disabled by default. When enabled, an external MCP client holding the Bearer token can request the data permitted by the administrator's settings. Data returned to that client is subject to the client's own privacy terms.
@@ -86,10 +86,19 @@ The optional MCP endpoint runs on the site's own WordPress REST API. When the ad
 
 == Changelog ==
 
-= 1.3.2 =
-* Fixed PHP symbol collisions with the legacy Electropas Connector by using plugin-specific class, constant, and localized JavaScript names.
+= 1.4.0 =
+* Renamed the plugin and its text domain to Analytics Connector for MCP, without personal branding.
+* Added EACM-prefixed PHP symbols, options, transients, hooks, tables, admin slugs, asset handles, and tracking cookies.
+* Added a non-destructive migration for existing settings and event/log tables; legacy data and credentials remain in place.
+* Removed the duplicate REST namespace constant definition and guarded plugin constants against redefinition.
+* Replaced the PclZip fallback with ZipArchive and a clear administrator-facing error when the extension is unavailable.
+* Moved report work files into a random, protected uploads directory and used the WordPress Filesystem API for file writes and cleanup.
+* Restricted event tracking routes to enabled tracking, valid consent, a dedicated nonce, a matching 32-character session cookie, validated arguments, and rate limiting.
+* Separated attribution-only processing so event tracking assets are not loaded when event tracking is disabled.
+* Retained earlier MCP endpoint aliases and legacy order-attribution reads for upgrade compatibility.
 
 = 1.3.2 =
+* Fixed PHP symbol collisions with the legacy Electropas Connector by using plugin-specific class, constant, and localized JavaScript names.
 * Renamed the public plugin title to Site Connector – Analytics & MCP.
 * Disabled visitor event tracking and attribution by default.
 * Require a configured WP Consent API consent type and allowed statistics consent before tracking.
@@ -99,5 +108,5 @@ The optional MCP endpoint runs on the site's own WordPress REST API. When the ad
 
 == Upgrade Notice ==
 
-= 1.3.2 =
-Visitor tracking is now disabled by default and requires valid statistics consent through WP Consent API.
+= 1.4.0 =
+This release introduces a new plugin slug and namespaced storage. Existing settings, Google credentials, MCP tokens, database records, and legacy MCP routes are retained during migration.

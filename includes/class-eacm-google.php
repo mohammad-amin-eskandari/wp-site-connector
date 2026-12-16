@@ -1,27 +1,27 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-class SCA_MCP_Google {
+class EACM_Google {
     const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
     const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
     const GA_ENDPOINT = 'https://analyticsdata.googleapis.com/v1beta/properties/';
     const GSC_ENDPOINT = 'https://searchconsole.googleapis.com/webmasters/v3/sites/';
 
     public function redirect_uri() {
-        return admin_url('admin-post.php?action=epc_google_callback');
+        return admin_url('admin-post.php?action=eacm_google_callback');
     }
 
     public function is_connected() {
-        return (bool) SCA_MCP_Security::secret('google_refresh_token_enc');
+        return (bool) EACM_Security::secret('google_refresh_token_enc');
     }
 
     public function connect_url() {
-        $s = SCA_MCP_Security::settings();
-        if (empty($s['google_client_id']) || !SCA_MCP_Security::secret('google_client_secret_enc')) {
-            return new WP_Error('epc_google_config', 'ابتدا Client ID و Client Secret گوگل را ذخیره کنید.');
+        $s = EACM_Security::settings();
+        if (empty($s['google_client_id']) || !EACM_Security::secret('google_client_secret_enc')) {
+            return new WP_Error('eacm_google_config', 'ابتدا Client ID و Client Secret گوگل را ذخیره کنید.');
         }
         $state = wp_generate_password(40, false, false);
-        set_transient('epc_google_state_' . get_current_user_id(), $state, 10 * MINUTE_IN_SECONDS);
+        set_transient('eacm_google_state_' . get_current_user_id(), $state, 10 * MINUTE_IN_SECONDS);
         $params = array(
             'client_id' => $s['google_client_id'],
             'redirect_uri' => $this->redirect_uri(),
@@ -37,19 +37,20 @@ class SCA_MCP_Google {
 
     public function handle_callback() {
         if (!current_user_can('manage_options')) { wp_die('دسترسی غیرمجاز.', 403); }
-        $state = isset($_GET['state']) ? sanitize_text_field(wp_unslash($_GET['state'])) : '';
-        $expected = get_transient('epc_google_state_' . get_current_user_id());
-        delete_transient('epc_google_state_' . get_current_user_id());
+        $state = isset($_GET['state']) && is_scalar($_GET['state']) ? sanitize_text_field(wp_unslash($_GET['state'])) : '';
+        $expected = get_transient('eacm_google_state_' . get_current_user_id());
+        delete_transient('eacm_google_state_' . get_current_user_id());
         if (!$state || !$expected || !hash_equals($expected, $state)) {
-            SCA_MCP_Security::redirect_notice('اعتبارسنجی OAuth ناموفق بود. دوباره اتصال را آغاز کنید.', 'error');
+            EACM_Security::redirect_notice('اعتبارسنجی OAuth ناموفق بود. دوباره اتصال را آغاز کنید.', 'error');
         }
-        if (!empty($_GET['error'])) {
-            SCA_MCP_Security::redirect_notice('گوگل اتصال را نپذیرفت: ' . sanitize_text_field(wp_unslash($_GET['error'])), 'error');
+        $oauth_error = isset($_GET['error']) && is_scalar($_GET['error']) ? sanitize_text_field(wp_unslash($_GET['error'])) : '';
+        if ('' !== $oauth_error) {
+            EACM_Security::redirect_notice('گوگل اتصال را نپذیرفت: ' . $oauth_error, 'error');
         }
-        $code = isset($_GET['code']) ? sanitize_text_field(wp_unslash($_GET['code'])) : '';
-        if (!$code) { SCA_MCP_Security::redirect_notice('کد مجوز گوگل دریافت نشد.', 'error'); }
-        $s = SCA_MCP_Security::settings();
-        $secret = SCA_MCP_Security::secret('google_client_secret_enc');
+        $code = isset($_GET['code']) && is_scalar($_GET['code']) ? sanitize_text_field(wp_unslash($_GET['code'])) : '';
+        if (!$code) { EACM_Security::redirect_notice('کد مجوز گوگل دریافت نشد.', 'error'); }
+        $s = EACM_Security::settings();
+        $secret = EACM_Security::secret('google_client_secret_enc');
         $response = wp_remote_post(self::TOKEN_ENDPOINT, array(
             'timeout' => 25,
             'headers' => array('Content-Type' => 'application/x-www-form-urlencoded'),
@@ -64,34 +65,34 @@ class SCA_MCP_Google {
         $body = $this->decode_response($response);
         if (is_wp_error($body) || empty($body['access_token'])) {
             $msg = is_wp_error($body) ? $body->get_error_message() : (isset($body['error_description']) ? $body['error_description'] : 'پاسخ نامعتبر از گوگل.');
-            SCA_MCP_Security::log('google_oauth', 'error', $msg);
-            SCA_MCP_Security::redirect_notice('اتصال گوگل ناموفق بود: ' . $msg, 'error');
+            EACM_Security::log('google_oauth', 'error', $msg);
+            EACM_Security::redirect_notice('اتصال گوگل ناموفق بود: ' . $msg, 'error');
         }
-        $s['google_access_token_enc'] = SCA_MCP_Security::encrypt($body['access_token']);
-        if (!empty($body['refresh_token'])) { $s['google_refresh_token_enc'] = SCA_MCP_Security::encrypt($body['refresh_token']); }
+        $s['google_access_token_enc'] = EACM_Security::encrypt($body['access_token']);
+        if (!empty($body['refresh_token'])) { $s['google_refresh_token_enc'] = EACM_Security::encrypt($body['refresh_token']); }
         $s['google_token_expires'] = time() + (int) (isset($body['expires_in']) ? $body['expires_in'] : 3600) - 60;
-        update_option(SCA_MCP_OPTION, $s, false);
-        SCA_MCP_Security::log('google_oauth', 'success', 'حساب گوگل با موفقیت متصل شد.');
-        SCA_MCP_Security::redirect_notice('حساب گوگل متصل شد. اکنون می‌توانید اتصال را آزمایش کنید.');
+        update_option(EACM_OPTION, $s, false);
+        EACM_Security::log('google_oauth', 'success', 'حساب گوگل با موفقیت متصل شد.');
+        EACM_Security::redirect_notice('حساب گوگل متصل شد. اکنون می‌توانید اتصال را آزمایش کنید.');
     }
 
     public function disconnect() {
         if (!current_user_can('manage_options')) { return; }
-        $s = SCA_MCP_Security::settings();
+        $s = EACM_Security::settings();
         $s['google_access_token_enc'] = '';
         $s['google_refresh_token_enc'] = '';
         $s['google_token_expires'] = 0;
-        update_option(SCA_MCP_OPTION, $s, false);
+        update_option(EACM_OPTION, $s, false);
     }
 
     private function access_token() {
-        $s = SCA_MCP_Security::settings();
-        $token = SCA_MCP_Security::secret('google_access_token_enc');
+        $s = EACM_Security::settings();
+        $token = EACM_Security::secret('google_access_token_enc');
         if ($token && !empty($s['google_token_expires']) && (int) $s['google_token_expires'] > time() + 60) { return $token; }
-        $refresh = SCA_MCP_Security::secret('google_refresh_token_enc');
-        $client_secret = SCA_MCP_Security::secret('google_client_secret_enc');
+        $refresh = EACM_Security::secret('google_refresh_token_enc');
+        $client_secret = EACM_Security::secret('google_client_secret_enc');
         if (!$refresh || empty($s['google_client_id']) || !$client_secret) {
-            return new WP_Error('epc_google_not_connected', 'اتصال گوگل برقرار نیست یا Refresh Token وجود ندارد.');
+            return new WP_Error('eacm_google_not_connected', 'اتصال گوگل برقرار نیست یا Refresh Token وجود ندارد.');
         }
         $response = wp_remote_post(self::TOKEN_ENDPOINT, array(
             'timeout' => 25,
@@ -105,11 +106,11 @@ class SCA_MCP_Google {
         ));
         $body = $this->decode_response($response);
         if (is_wp_error($body) || empty($body['access_token'])) {
-            return is_wp_error($body) ? $body : new WP_Error('epc_google_refresh', isset($body['error_description']) ? $body['error_description'] : 'تازه‌سازی توکن گوگل ناموفق بود.');
+            return is_wp_error($body) ? $body : new WP_Error('eacm_google_refresh', isset($body['error_description']) ? $body['error_description'] : 'تازه‌سازی توکن گوگل ناموفق بود.');
         }
-        $s['google_access_token_enc'] = SCA_MCP_Security::encrypt($body['access_token']);
+        $s['google_access_token_enc'] = EACM_Security::encrypt($body['access_token']);
         $s['google_token_expires'] = time() + (int) (isset($body['expires_in']) ? $body['expires_in'] : 3600) - 60;
-        update_option(SCA_MCP_OPTION, $s, false);
+        update_option(EACM_OPTION, $s, false);
         return $body['access_token'];
     }
 
@@ -119,7 +120,7 @@ class SCA_MCP_Google {
         $body = json_decode(wp_remote_retrieve_body($response), true);
         if ($code < 200 || $code >= 300 || !is_array($body)) {
             $message = is_array($body) && isset($body['error']['message']) ? $body['error']['message'] : 'خطای ارتباط با سرویس گوگل (HTTP ' . (int) $code . ').';
-            return new WP_Error('epc_google_http', $message, array('status' => $code, 'body' => $body));
+            return new WP_Error('eacm_google_http', $message, array('status' => $code, 'body' => $body));
         }
         return $body;
     }
@@ -134,9 +135,9 @@ class SCA_MCP_Google {
     }
 
     public function run_ga4_report($dimensions, $metrics, $from, $to, $max_rows = 100000) {
-        $s = SCA_MCP_Security::settings();
+        $s = EACM_Security::settings();
         $property = preg_replace('/[^0-9]/', '', isset($s['ga4_property_id']) ? $s['ga4_property_id'] : '');
-        if (!$property) { return new WP_Error('epc_ga4_property', 'شناسه Property در GA4 وارد نشده است.'); }
+        if (!$property) { return new WP_Error('eacm_ga4_property', 'شناسه Property در GA4 وارد نشده است.'); }
         $rows = array(); $offset = 0; $page_size = 100000; $pages = 0;
         do {
             $body = array(
@@ -166,9 +167,9 @@ class SCA_MCP_Google {
     }
 
     public function run_gsc_query($dimensions, $from, $to, $max_rows = 100000) {
-        $s = SCA_MCP_Security::settings();
+        $s = EACM_Security::settings();
         $site = isset($s['gsc_site_url']) ? trim($s['gsc_site_url']) : '';
-        if (!$site) { return new WP_Error('epc_gsc_site', 'آدرس Property در Search Console وارد نشده است.'); }
+        if (!$site) { return new WP_Error('eacm_gsc_site', 'آدرس Property در Search Console وارد نشده است.'); }
         $url = self::GSC_ENDPOINT . rawurlencode($site) . '/searchAnalytics/query';
         $rows = array(); $start = 0; $page_size = 25000; $pages = 0;
         do {
