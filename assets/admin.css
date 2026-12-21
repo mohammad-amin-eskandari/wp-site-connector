@@ -7,3 +7,12 @@
 .eacm-mcp-token-form { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
 .eacm-mcp-panel p code { direction: ltr; unicode-bidi: plaintext; overflow-wrap: anywhere; }
 .eacm-google-actions { margin: 8px 0 0; }
+
+
+/* Index / rich results / CWV panel (v1.5.0) */
+.eacm-index-panel h3 { margin: 22px 0 8px; }
+.eacm-index-panel .eacm-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.eacm-index-panel table td, .eacm-index-panel table th { vertical-align: top; }
+.eacm-index-panel table td a { word-break: break-all; }
+.eacm-live-output { margin-top: 10px; overflow-x: auto; }
+.eacm-live-output table { min-width: 560px; }

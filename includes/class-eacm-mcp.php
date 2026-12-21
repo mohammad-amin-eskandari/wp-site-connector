@@ -2,16 +2,18 @@
 if (!defined('ABSPATH')) { exit; }
 
 /**
- * Read-mostly Model Context Protocol endpoint for Eskandari Analytics Connector for MCP.
+ * Read-mostly Model Context Protocol endpoint for Analytics Connector for MCP.
  * Uses the MCP Streamable HTTP JSON-RPC POST transport (legacy-compatible
  * protocol negotiation, no session state). All access requires a dedicated
  * bearer token created by a site administrator.
  */
 class EACM_Server {
     private $google;
+    private $index;
 
-    public function __construct($google) {
+    public function __construct($google, $index = null) {
         $this->google = $google;
+        $this->index = $index;
         add_action('rest_api_init', array($this, 'register_routes'));
         add_filter('rest_pre_serve_request', array($this, 'cors_headers'), 10, 4);
     }
@@ -149,8 +151,8 @@ class EACM_Server {
             $result = array(
                 'protocolVersion' => $version,
                 'capabilities' => array('tools' => array('listChanged' => false), 'resources' => array('subscribe' => false, 'listChanged' => false)),
-                'serverInfo' => array('name' => 'eskandari-analytics-connector-for-mcp', 'version' => EACM_VERSION),
-                'instructions' => 'Eskandari Analytics Connector for MCP provides authenticated, read-mostly access to public WordPress content, GA4, Search Console, and aggregate site events. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
+                'serverInfo' => array('name' => 'analytics-connector-for-mcp', 'version' => EACM_VERSION),
+                'instructions' => 'Analytics Connector for MCP provides authenticated, read-mostly access to public WordPress content, GA4, Search Console (performance, URL index status per coverage state, rich results, sitemaps, HTTPS) and Core Web Vitals (CrUX), and aggregate site events. Index/rich-result figures are rebuilt from URL Inspection results and cover only inspected URLs: check search_console_index_scan(status) for progress first. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
             );
             return $this->response(array('jsonrpc' => '2.0', 'id' => $id, 'result' => $result));
         }
@@ -193,8 +195,17 @@ class EACM_Server {
             $this->tool('content_list', 'List recent WordPress posts or pages with title, status, dates, permalink and excerpt. Product type is accepted when WooCommerce is active.', array('type' => 'object', 'properties' => array('post_type' => array('type' => 'string', 'description' => 'Use a public post type such as post, page, product, or a public custom post type listed by site_overview.', 'default' => 'post'), 'status' => array('type' => 'string', 'enum' => array('publish','draft','private'), 'default' => 'publish'), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 30, 'default' => 10), 'page' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 1)), 'additionalProperties' => false)),
             $this->tool('content_get', 'Get the full content of a WordPress post/page by ID, plus categories/tags. Does not reveal private metadata or secrets.', array('type' => 'object', 'properties' => array('post_id' => array('type' => 'integer', 'minimum' => 1)), 'required' => array('post_id'), 'additionalProperties' => false)),
             $this->tool('site_taxonomy_terms', 'List public taxonomy terms such as categories, tags, product categories and custom public taxonomies.', array('type' => 'object', 'properties' => array('taxonomy' => array('type' => 'string', 'description' => 'Taxonomy name listed by site_overview or a public WordPress taxonomy.'), 'search' => array('type' => 'string', 'default' => ''), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 50), 'page' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 1)), 'required' => array('taxonomy'), 'additionalProperties' => false)),
-            $this->tool('analytics_ga4_report', 'Run a bounded read-only Google Analytics 4 report. Dimensions and metrics are allowlisted; date range is limited to 365 days.', array('type' => 'object', 'properties' => array('date_from' => array('type' => 'string', 'format' => 'date'), 'date_to' => array('type' => 'string', 'format' => 'date'), 'dimensions' => array('type' => 'array', 'items' => array('type' => 'string', 'enum' => array('date','sessionDefaultChannelGroup','sessionSourceMedium','landingPage','pagePath','pageTitle','eventName','deviceCategory','country')), 'minItems' => 1, 'maxItems' => 2, 'default' => array('date')), 'metrics' => array('type' => 'array', 'items' => array('type' => 'string', 'enum' => array('sessions','activeUsers','newUsers','screenPageViews','engagedSessions','engagementRate','bounceRate','keyEvents','eventCount','averageSessionDuration','totalRevenue','eventValue')), 'minItems' => 1, 'maxItems' => 6, 'default' => array('sessions','activeUsers','screenPageViews')), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 250, 'default' => 100)), 'additionalProperties' => false)),
-            $this->tool('search_console_report', 'Run a read-only Search Console report with clicks, impressions, CTR and average position. Date range is limited to 365 days.', array('type' => 'object', 'properties' => array('date_from' => array('type' => 'string', 'format' => 'date'), 'date_to' => array('type' => 'string', 'format' => 'date'), 'dimensions' => array('type' => 'array', 'items' => array('type' => 'string', 'enum' => array('date','query','page','country','device','searchAppearance')), 'minItems' => 1, 'maxItems' => 2, 'default' => array('query')), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 250, 'default' => 100)), 'additionalProperties' => false)),
+            $this->tool('analytics_ga4_report', 'Run a bounded read-only Google Analytics 4 report. Dimensions and metrics are allowlisted; date range is limited to 485 days (~16 months).', array('type' => 'object', 'properties' => array('date_from' => array('type' => 'string', 'format' => 'date'), 'date_to' => array('type' => 'string', 'format' => 'date'), 'dimensions' => array('type' => 'array', 'items' => array('type' => 'string', 'enum' => array('date','sessionDefaultChannelGroup','sessionSourceMedium','landingPage','pagePath','pageTitle','eventName','deviceCategory','country')), 'minItems' => 1, 'maxItems' => 2, 'default' => array('date')), 'metrics' => array('type' => 'array', 'items' => array('type' => 'string', 'enum' => array('sessions','activeUsers','newUsers','screenPageViews','engagedSessions','engagementRate','bounceRate','keyEvents','eventCount','averageSessionDuration','totalRevenue','eventValue')), 'minItems' => 1, 'maxItems' => 6, 'default' => array('sessions','activeUsers','screenPageViews')), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 250, 'default' => 100)), 'additionalProperties' => false)),
+            $this->tool('search_console_report', 'Run a read-only Search Console performance report with clicks, impressions, CTR and average position. Supports search types (web, image, video, news, discover, googleNews), fresh data and page/query filters. The searchAppearance dimension (rich-result / product-snippet / FAQ appearances) must be requested alone. Date range is limited to 485 days (~16 months).', array('type' => 'object', 'properties' => array('date_from' => array('type' => 'string', 'format' => 'date'), 'date_to' => array('type' => 'string', 'format' => 'date'), 'dimensions' => array('type' => 'array', 'items' => array('type' => 'string', 'enum' => array('date','query','page','country','device','searchAppearance')), 'minItems' => 1, 'maxItems' => 2, 'default' => array('query')), 'search_type' => array('type' => 'string', 'enum' => array('web','image','video','news','discover','googleNews'), 'default' => 'web'), 'data_state' => array('type' => 'string', 'enum' => array('final','all'), 'default' => 'final', 'description' => 'Use all to include the latest not-yet-final days.'), 'page_contains' => array('type' => 'string', 'description' => 'Only URLs containing this text'), 'query_contains' => array('type' => 'string', 'description' => 'Only queries containing this text'), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 1000, 'default' => 100)), 'additionalProperties' => false)),
+            $this->tool('search_console_index_summary', 'Rebuilt equivalent of the Search Console "Pages" (indexing) report from stored URL Inspection results: counts per coverage state (e.g. Crawled - currently not indexed, Discovered - currently not indexed, Not found (404), Soft 404, Page with redirect, Duplicate..., noindex, robots.txt, Server error 5xx), sample URLs per state, page fetch / robots / indexing states, canonical mismatches, sitemap cross-check, crawl freshness, rich results and HTTPS indicators. Covers only URLs inspected so far; see queue progress in the result.', array('type' => 'object', 'properties' => array('samples' => array('type' => 'integer', 'minimum' => 0, 'maximum' => 20, 'default' => 5)), 'additionalProperties' => false)),
+            $this->tool('search_console_index_urls', 'List inspected URLs with their index status, filtered by coverage_state text (e.g. "Crawled - currently not indexed", "404", "Duplicate"), verdict (PASS/NEUTRAL/FAIL), sitemap membership, rich result type (e.g. "Product snippets") or url text.', array('type' => 'object', 'properties' => array('coverage_state' => array('type' => 'string'), 'verdict' => array('type' => 'string', 'enum' => array('PASS','NEUTRAL','FAIL','PARTIAL','VERDICT_UNSPECIFIED')), 'in_sitemap' => array('type' => 'boolean'), 'rich_type' => array('type' => 'string'), 'rich_errors_only' => array('type' => 'boolean'), 'url_contains' => array('type' => 'string'), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 250, 'default' => 50), 'page' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 1000, 'default' => 1)), 'additionalProperties' => false)),
+            $this->tool('search_console_index_scan', 'Drive the URL Inspection scan. action=status shows queue progress and today\'s quota; action=sync collects URLs from sitemaps, Search Console pages and published WordPress content into the queue; action=process inspects up to max_urls queued URLs (never inspected first, then stale ones). Google allows about 2000 inspections per day per property. Call process repeatedly until pending is 0.', array('type' => 'object', 'properties' => array('action' => array('type' => 'string', 'enum' => array('status','sync','process'), 'default' => 'status'), 'max_urls' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 25, 'default' => 15), 'ttl_days' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 60, 'default' => 7, 'description' => 'Re-inspect URLs older than this many days.')), 'additionalProperties' => false)),
+            $this->tool('search_console_inspect_url', 'Inspect one URL live with the URL Inspection API: index verdict, coverage state, canonical chosen by Google vs declared, last crawl, robots/fetch state and detected rich results (Product snippets, Merchant listings, Breadcrumbs, FAQ...) with errors and warnings.', array('type' => 'object', 'properties' => array('url' => array('type' => 'string', 'format' => 'uri')), 'required' => array('url'), 'additionalProperties' => false)),
+            $this->tool('search_console_rich_results_summary', 'Rich results (Product snippets, Merchant listings, Breadcrumbs, FAQ, Review snippets...) aggregated from inspected URLs: URLs, valid items, items with errors/warnings and the most common issues per type.', array('type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false)),
+            $this->tool('search_console_sitemaps', 'Sitemaps submitted in Search Console with errors, warnings, last download time and submitted counts.', array('type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false)),
+            $this->tool('search_console_properties', 'List Search Console properties available to the connected Google account and check that the configured property matches one of them.', array('type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false)),
+            $this->tool('search_console_https_report', 'HTTPS health: valid certificate, HTTP to HTTPS redirect, HSTS header, plus http:// URLs / canonicals / sitemap entries found among inspected URLs.', array('type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false)),
+            $this->tool('search_console_core_web_vitals', 'Core Web Vitals from the Chrome UX Report (real-user field data, same source Search Console uses): LCP, INP, CLS, FCP, TTFB at the 75th percentile with good / needs improvement / poor status for the origin (phone + desktop) and optionally top pages. Requires a Google API key with Chrome UX Report API enabled.', array('type' => 'object', 'properties' => array('include_pages' => array('type' => 'boolean', 'default' => true), 'pages_limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 10)), 'additionalProperties' => false)),
             $this->tool('site_events_report', 'Summarize locally tracked call, inquiry, WhatsApp and form-attempt events by date/type/page without session identifiers.', array('type' => 'object', 'properties' => array('date_from' => array('type' => 'string', 'format' => 'date'), 'date_to' => array('type' => 'string', 'format' => 'date'), 'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 250, 'default' => 100)), 'additionalProperties' => false)),
         );
         if (class_exists('WooCommerce')) {
@@ -243,6 +254,15 @@ class EACM_Server {
                 case 'woocommerce_orders_list': return $this->tool_success($this->orders_list($args));
                 case 'analytics_ga4_report': return $this->tool_success($this->ga4_report($args));
                 case 'search_console_report': return $this->tool_success($this->gsc_report($args));
+                case 'search_console_index_summary': return $this->index_tool('summary', $args);
+                case 'search_console_index_urls': return $this->index_tool('urls', $args);
+                case 'search_console_index_scan': return $this->index_tool('scan', $args);
+                case 'search_console_inspect_url': return $this->index_tool('inspect', $args);
+                case 'search_console_rich_results_summary': return $this->index_tool('rich', $args);
+                case 'search_console_sitemaps': return $this->index_tool('sitemaps', $args);
+                case 'search_console_properties': return $this->index_tool('properties', $args);
+                case 'search_console_https_report': return $this->index_tool('https', $args);
+                case 'search_console_core_web_vitals': return $this->index_tool('cwv', $args);
                 case 'site_events_report': return $this->tool_success($this->events_report($args));
                 case 'content_create_draft': return $this->tool_success($this->create_draft($args));
                 case 'content_update_draft': return $this->tool_success($this->update_draft($args));
@@ -440,7 +460,7 @@ class EACM_Server {
         foreach (array($from, $to) as $date) { $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $date); if (!$dt || $dt->format('Y-m-d') !== $date) { return new WP_Error('eacm_mcp_date', 'تاریخ باید با قالب YYYY-MM-DD باشد.'); } }
         if ($from > $to || $to > gmdate('Y-m-d')) { return new WP_Error('eacm_mcp_date_range', 'بازه تاریخ معتبر نیست.'); }
         $span = (int) floor((strtotime($to . ' 00:00:00 UTC') - strtotime($from . ' 00:00:00 UTC')) / DAY_IN_SECONDS);
-        if ($span > 364) { return new WP_Error('eacm_mcp_date_range', 'بازه گزارش حداکثر ۳۶۵ روز است.'); }
+        if ($span > 484) { return new WP_Error('eacm_mcp_date_range', 'بازه گزارش حداکثر ۴۸۵ روز (حدود ۱۶ ماه، سقف داده سرچ کنسول) است.'); }
         return array('from' => $from, 'to' => $to);
     }
 
@@ -501,11 +521,48 @@ class EACM_Server {
         $allow = array('date','query','page','country','device','searchAppearance');
         $dimensions = isset($args['dimensions']) && is_array($args['dimensions']) ? array_values(array_unique(array_map('sanitize_text_field', $args['dimensions']))) : array('query');
         if (!$dimensions || count($dimensions) > 2 || array_diff($dimensions, $allow)) { return array('error' => 'ابعاد Search Console انتخاب‌شده مجاز نیست.'); }
-        $limit = $this->bounded_int(isset($args['limit']) ? $args['limit'] : 100, 100, 1, 250);
-        $data = $this->google->run_gsc_query($dimensions, $range['from'], $range['to'], $limit);
+        if (in_array('searchAppearance', $dimensions, true) && count($dimensions) > 1) { return array('error' => 'بعد searchAppearance را فقط می‌توان به‌تنهایی درخواست کرد.'); }
+        $limit = $this->bounded_int(isset($args['limit']) ? $args['limit'] : 100, 100, 1, 1000);
+        $opts = array();
+        if (!empty($args['search_type'])) { $opts['searchType'] = sanitize_text_field($args['search_type']); }
+        if (!empty($args['data_state'])) { $opts['dataState'] = sanitize_text_field($args['data_state']); }
+        $filters = array();
+        if (!empty($args['page_contains'])) { $filters[] = array('page', 'contains', sanitize_text_field($args['page_contains'])); }
+        if (!empty($args['query_contains'])) { $filters[] = array('query', 'contains', sanitize_text_field($args['query_contains'])); }
+        if ($filters) { $opts['filters'] = $filters; }
+        $data = $this->google->run_gsc_query($dimensions, $range['from'], $range['to'], $limit, $opts);
         if (is_wp_error($data)) { return array('error' => $data->get_error_message(), 'source' => 'search_console'); }
         $settings = EACM_Security::settings();
         return array('source' => 'search_console', 'property' => isset($settings['gsc_site_url']) ? $settings['gsc_site_url'] : '', 'date_from' => $range['from'], 'date_to' => $range['to'], 'dimensions' => $dimensions, 'rows' => $data['rows'], 'metadata' => $data['metadata']);
+    }
+
+    private function index_tool($which, $args) {
+        if (!$this->index) { return $this->tool_error('ماژول گزارش ایندکس در دسترس نیست.'); }
+        if (!$this->google->is_connected()) { return $this->tool_error('اتصال GA4 و Search Console برقرار نیست.'); }
+        switch ($which) {
+            case 'summary': return $this->tool_success($this->index->summary($this->bounded_int(isset($args['samples']) ? $args['samples'] : 5, 5, 0, 20)));
+            case 'urls': return $this->tool_success($this->index->urls($args));
+            case 'rich': return $this->tool_success($this->index->rich_summary());
+            case 'scan':
+                $action = isset($args['action']) ? sanitize_key($args['action']) : 'status';
+                $ttl = $this->bounded_int(isset($args['ttl_days']) ? $args['ttl_days'] : 7, 7, 1, 60);
+                if ($action === 'sync') { $r = $this->index->sync_queue(true, true); }
+                elseif ($action === 'process') { $r = $this->index->process_batch($this->bounded_int(isset($args['max_urls']) ? $args['max_urls'] : 15, 15, 1, 25), $ttl, 20); }
+                else { $sum = $this->index->summary(0); $r = array('queue' => $sum['queue'], 'pending' => $this->index->pending_count($ttl)); }
+                if (is_wp_error($r)) { return $this->tool_error($r->get_error_message()); }
+                return $this->tool_success($r);
+            case 'inspect':
+                $r = $this->index->inspect_now(isset($args['url']) ? (string) $args['url'] : '');
+                if (is_wp_error($r)) { return $this->tool_error($r->get_error_message()); }
+                return $this->tool_success($r);
+            case 'sitemaps': $r = $this->index->sitemaps_report(); break;
+            case 'properties': $r = $this->index->properties_report(); break;
+            case 'https': $r = $this->index->https_report(); break;
+            case 'cwv': $r = $this->index->cwv_report(!isset($args['include_pages']) || !empty($args['include_pages']), $this->bounded_int(isset($args['pages_limit']) ? $args['pages_limit'] : 10, 10, 1, 20)); break;
+            default: return $this->tool_error('ابزار ناشناخته است.');
+        }
+        if (is_wp_error($r)) { return $this->tool_error($r->get_error_message()); }
+        return $this->tool_success($r);
     }
 
     private function events_report($args) {

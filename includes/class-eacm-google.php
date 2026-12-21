@@ -6,6 +6,8 @@ class EACM_Google {
     const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
     const GA_ENDPOINT = 'https://analyticsdata.googleapis.com/v1beta/properties/';
     const GSC_ENDPOINT = 'https://searchconsole.googleapis.com/webmasters/v3/sites/';
+    const GSC_SITES_ENDPOINT = 'https://searchconsole.googleapis.com/webmasters/v3/sites';
+    const INSPECT_ENDPOINT = 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect';
 
     public function redirect_uri() {
         return admin_url('admin-post.php?action=eacm_google_callback');
@@ -166,14 +168,31 @@ class EACM_Google {
         return array('rows' => $rows, 'metadata' => array('row_count' => count($rows), 'row_count_total' => isset($data['rowCount']) ? (int) $data['rowCount'] : count($rows), 'truncated' => isset($data['rowCount']) && (int) $data['rowCount'] > count($rows)));
     }
 
-    public function run_gsc_query($dimensions, $from, $to, $max_rows = 100000) {
+    /**
+     * Search Analytics query.
+     * $opts: searchType (web|image|video|news|discover|googleNews), dataState (final|all),
+     *        filters (array of array(dimension, operator, expression)).
+     * Note: "searchAppearance" cannot be combined with other dimensions in the API.
+     */
+    public function run_gsc_query($dimensions, $from, $to, $max_rows = 100000, $opts = array()) {
         $s = EACM_Security::settings();
         $site = isset($s['gsc_site_url']) ? trim($s['gsc_site_url']) : '';
         if (!$site) { return new WP_Error('eacm_gsc_site', 'آدرس Property در Search Console وارد نشده است.'); }
+        $dimensions = array_values($dimensions);
+        if (in_array('searchAppearance', $dimensions, true) && count($dimensions) > 1) {
+            return new WP_Error('eacm_gsc_dimensions', 'بعد searchAppearance را فقط می‌توان به‌تنهایی درخواست کرد.');
+        }
         $url = self::GSC_ENDPOINT . rawurlencode($site) . '/searchAnalytics/query';
+        $search_type = isset($opts['searchType']) && in_array($opts['searchType'], array('web', 'image', 'video', 'news', 'discover', 'googleNews'), true) ? $opts['searchType'] : 'web';
+        $data_state = isset($opts['dataState']) && in_array($opts['dataState'], array('final', 'all'), true) ? $opts['dataState'] : 'final';
         $rows = array(); $start = 0; $page_size = 25000; $pages = 0;
         do {
-            $body = array('startDate' => $from, 'endDate' => $to, 'dimensions' => array_values($dimensions), 'rowLimit' => min($page_size, $max_rows - $start), 'startRow' => $start, 'dataState' => 'final');
+            $body = array('startDate' => $from, 'endDate' => $to, 'dimensions' => $dimensions, 'rowLimit' => min($page_size, $max_rows - $start), 'startRow' => $start, 'dataState' => $data_state, 'searchType' => $search_type);
+            if (!empty($opts['filters']) && is_array($opts['filters'])) {
+                $filters = array();
+                foreach ($opts['filters'] as $f) { $filters[] = array('dimension' => $f[0], 'operator' => $f[1], 'expression' => $f[2]); }
+                $body['dimensionFilterGroups'] = array(array('groupType' => 'and', 'filters' => $filters));
+            }
             $data = $this->api_request($url, 'POST', $body);
             if (is_wp_error($data)) { return $data; }
             $page_rows = isset($data['rows']) && is_array($data['rows']) ? $data['rows'] : array();
@@ -189,7 +208,27 @@ class EACM_Google {
             $got = count($page_rows); $start += $got; $pages++;
             if ($got < $page_size || $start >= $max_rows || $pages >= 4) { break; }
         } while (true);
-        return array('rows' => $rows, 'metadata' => array('row_count' => count($rows), 'truncated' => $pages >= 4 && count($rows) >= $max_rows));
+        return array('rows' => $rows, 'metadata' => array('row_count' => count($rows), 'search_type' => $search_type, 'data_state' => $data_state, 'truncated' => $pages >= 4 && count($rows) >= $max_rows));
+    }
+
+    /** URL Inspection API: index status, canonical, robots, rich results for one URL. */
+    public function inspect_url($url, $site_url = '') {
+        if ($site_url === '') { $s = EACM_Security::settings(); $site_url = isset($s['gsc_site_url']) ? trim($s['gsc_site_url']) : ''; }
+        if ($site_url === '') { return new WP_Error('eacm_gsc_site', 'آدرس Property در Search Console وارد نشده است.'); }
+        return $this->api_request(self::INSPECT_ENDPOINT, 'POST', array('inspectionUrl' => $url, 'siteUrl' => $site_url, 'languageCode' => 'en-US'));
+    }
+
+    /** Properties the connected Google account can access. */
+    public function list_sites() {
+        return $this->api_request(self::GSC_SITES_ENDPOINT, 'GET');
+    }
+
+    /** Sitemaps submitted for the configured property (with errors/warnings). */
+    public function list_sitemaps() {
+        $s = EACM_Security::settings();
+        $site = isset($s['gsc_site_url']) ? trim($s['gsc_site_url']) : '';
+        if (!$site) { return new WP_Error('eacm_gsc_site', 'آدرس Property در Search Console وارد نشده است.'); }
+        return $this->api_request(self::GSC_ENDPOINT . rawurlencode($site) . '/sitemaps', 'GET');
     }
 
     public function test_connection() {
@@ -199,6 +238,15 @@ class EACM_Google {
         if (is_wp_error($ga)) { return $ga; }
         $gsc = $this->run_gsc_query(array('date'), $from, $to, 100);
         if (is_wp_error($gsc)) { return $gsc; }
-        return array('ga4_rows' => count($ga['rows']), 'gsc_rows' => count($gsc['rows']));
+        $property_hint = '';
+        $sites = $this->list_sites();
+        if (!is_wp_error($sites)) {
+            $settings = EACM_Security::settings();
+            $configured = isset($settings['gsc_site_url']) ? trim($settings['gsc_site_url']) : '';
+            $found = false;
+            foreach ((isset($sites['siteEntry']) ? $sites['siteEntry'] : array()) as $entry) { if (isset($entry['siteUrl']) && $entry['siteUrl'] === $configured) { $found = true; } }
+            if (!$found) { $property_hint = 'هشدار: Property واردشده دقیقاً در حساب گوگل پیدا نشد؛ برای Domain property از sc-domain:example.com استفاده کنید.'; }
+        }
+        return array('ga4_rows' => count($ga['rows']), 'gsc_rows' => count($gsc['rows']), 'property_hint' => $property_hint);
     }
 }

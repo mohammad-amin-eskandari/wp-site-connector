@@ -3,8 +3,10 @@ if (!defined('ABSPATH')) { exit; }
 
 class EACM_Exporter {
     private $google;
-    public function __construct($google) {
+    private $index;
+    public function __construct($google, $index = null) {
         $this->google = $google;
+        $this->index = $index;
         add_action('wp_ajax_eacm_export_start', array($this, 'ajax_start'));
         add_action('wp_ajax_eacm_export_step', array($this, 'ajax_step'));
         add_action('wp_ajax_eacm_export_download', array($this, 'ajax_download'));
@@ -97,7 +99,9 @@ class EACM_Exporter {
     public function ajax_start() {
         $this->check_ajax();
         $days = isset($_POST['days']) && is_scalar($_POST['days']) ? absint(wp_unslash($_POST['days'])) : 365;
-        if (!in_array($days, array(7, 30, 90, 365), true)) { $days = 365; }
+        if (!in_array($days, array(7, 30, 90, 365, 480), true)) { $days = 365; }
+        $inspect_limit = isset($_POST['inspect_limit']) && is_scalar($_POST['inspect_limit']) ? absint(wp_unslash($_POST['inspect_limit'])) : 0;
+        if (!in_array($inspect_limit, array(0, 200, 500, 1000), true)) { $inspect_limit = 0; }
         $tz = wp_timezone();
         $end = new DateTimeImmutable('yesterday', $tz);
         $start = $end->modify('-' . ($days - 1) . ' days');
@@ -122,6 +126,14 @@ class EACM_Exporter {
             array('type' => 'gsc', 'name' => 'gsc_query_pages'),
             array('type' => 'gsc', 'name' => 'gsc_devices'),
             array('type' => 'gsc', 'name' => 'gsc_countries'),
+            array('type' => 'gsc', 'name' => 'gsc_search_appearance'),
+            array('type' => 'gsc', 'name' => 'gsc_search_types'),
+            array('type' => 'gsc', 'name' => 'gsc_sitemaps'),
+            array('type' => 'index', 'name' => 'index_sync'),
+            array('type' => 'index', 'name' => 'index_inspect'),
+            array('type' => 'index', 'name' => 'index_report'),
+            array('type' => 'index', 'name' => 'cwv_report'),
+            array('type' => 'index', 'name' => 'https_report'),
             array('type' => 'sales', 'name' => 'sales'),
             array('type' => 'events', 'name' => 'site_events'),
             array('type' => 'finalize', 'name' => 'finalize'),
@@ -130,7 +142,8 @@ class EACM_Exporter {
             'id' => $job_id, 'user_id' => get_current_user_id(), 'dir' => $dir,
             'from' => $from, 'to' => $to, 'days' => $days, 'timezone' => wp_timezone_string(), 'started_at' => current_time('mysql'),
             'tasks' => $tasks, 'index' => 0, 'status' => 'running', 'message' => 'آماده‌سازی گزارش',
-            'sources' => array('ga4' => 'pending', 'gsc' => 'pending', 'woocommerce' => 'pending', 'site_events' => 'pending'),
+            'sources' => array('ga4' => 'pending', 'gsc' => 'pending', 'woocommerce' => 'pending', 'site_events' => 'pending', 'index_inspection' => 'pending', 'core_web_vitals' => 'pending'),
+            'inspect_limit' => $inspect_limit, 'inspect_done' => 0,
             'files' => array(), 'notes' => array(), 'sales_page' => 1,
             'sales_agg' => array(), 'sales_products' => array(), 'sales_categories' => array(), 'sales_channels' => array(),
             'error_count' => 0,
@@ -209,6 +222,7 @@ class EACM_Exporter {
         elseif ($type === 'gsc') { $source = 'gsc'; }
         elseif ($type === 'sales') { $source = 'woocommerce'; }
         elseif ($type === 'events') { $source = 'site_events'; }
+        elseif ($type === 'index') { $source = 'index_inspection'; }
         if ($source) {
             $current = isset($job['sources'][$source]) ? $job['sources'][$source] : 'pending';
             $job['sources'][$source] = ($current === 'success' || $current === 'partial') ? 'partial' : 'error';
@@ -221,6 +235,7 @@ class EACM_Exporter {
             case 'gsc': return $this->process_gsc($job, $task['name']);
             case 'sales': return $this->process_sales($job);
             case 'events': return $this->process_events($job);
+            case 'index': return $this->process_index($job, $task['name']);
             case 'finalize': return $this->finalize($job);
         }
         return new WP_Error('eacm_unknown_task', 'مرحله ناشناخته گزارش.');
@@ -261,6 +276,9 @@ class EACM_Exporter {
 
     private function process_gsc(&$job, $name) {
         if (!$this->google->is_connected()) { $job['sources']['gsc'] = 'not_connected'; return true; }
+        if ($name === 'gsc_search_appearance') { return $this->process_gsc_appearance($job); }
+        if ($name === 'gsc_search_types') { return $this->process_gsc_types($job); }
+        if ($name === 'gsc_sitemaps') { return $this->process_gsc_sitemaps($job); }
         $map = array(
             'gsc_daily' => array('date'),
             'gsc_queries' => array('query'),
@@ -279,6 +297,147 @@ class EACM_Exporter {
         $job['files'][$file] = count($data['rows']);
         $this->mark_source_success($job, 'gsc');
         if (!empty($data['metadata']['truncated'])) { $job['notes'][] = $name . ': سقف ردیف گزارش اعمال شد؛ داده‌های تفصیلی ممکن است ناقص باشند.'; }
+        return true;
+    }
+
+
+    private function process_gsc_appearance(&$job) {
+        $data = $this->google->run_gsc_query(array('searchAppearance'), $job['from'], $job['to'], 5000);
+        if (is_wp_error($data)) { return $data; }
+        $file = 'gsc_search_appearance.csv';
+        if (!$this->write_csv($job['dir'] . '/' . $file, array('searchAppearance', 'clicks', 'impressions', 'ctr', 'position'), $data['rows'], true)) { return new WP_Error('eacm_gsc_write', 'نوشتن فایل searchAppearance ناموفق بود.'); }
+        $job['files'][$file] = count($data['rows']);
+        $this->mark_source_success($job, 'gsc');
+        return true;
+    }
+
+    private function process_gsc_types(&$job) {
+        $rows = array();
+        foreach (array('web', 'image', 'video', 'news', 'discover', 'googleNews') as $type) {
+            $data = $this->google->run_gsc_query(array('date'), $job['from'], $job['to'], 100000, array('searchType' => $type));
+            if (is_wp_error($data)) { $job['notes'][] = 'gsc_search_types (' . $type . '): ' . $data->get_error_message(); continue; }
+            foreach ($data['rows'] as $r) { $r['search_type'] = $type; $rows[] = $r; }
+        }
+        $file = 'gsc_search_types_daily.csv';
+        if (!$this->write_csv($job['dir'] . '/' . $file, array('search_type', 'date', 'clicks', 'impressions', 'ctr', 'position'), $rows, true)) { return new WP_Error('eacm_gsc_write', 'نوشتن فایل search types ناموفق بود.'); }
+        $job['files'][$file] = count($rows);
+        $this->mark_source_success($job, 'gsc');
+        return true;
+    }
+
+    private function process_gsc_sitemaps(&$job) {
+        if (!$this->index) { return true; }
+        $data = $this->index->sitemaps_report();
+        if (is_wp_error($data)) { return $data; }
+        $rows = array();
+        foreach ($data['sitemaps'] as $s) {
+            $submitted = 0; $indexed = 0; $types = array();
+            foreach ($s['contents'] as $c) { $submitted += (int) $c['submitted']; $indexed += (int) $c['indexed']; $types[] = $c['type']; }
+            $rows[] = array('path' => $s['path'], 'type' => $s['type'], 'is_index' => $s['is_index'] ? 1 : 0, 'is_pending' => $s['is_pending'] ? 1 : 0, 'errors' => $s['errors'], 'warnings' => $s['warnings'], 'last_submitted' => $s['last_submitted'], 'last_downloaded' => $s['last_downloaded'], 'content_types' => implode('|', $types), 'submitted' => $submitted, 'indexed_reported' => $indexed);
+        }
+        $file = 'gsc_sitemaps.csv';
+        if (!$this->write_csv($job['dir'] . '/' . $file, array('path', 'type', 'is_index', 'is_pending', 'errors', 'warnings', 'last_submitted', 'last_downloaded', 'content_types', 'submitted', 'indexed_reported'), $rows, true)) { return new WP_Error('eacm_gsc_write', 'نوشتن فایل سایت‌مپ‌ها ناموفق بود.'); }
+        $job['files'][$file] = count($rows);
+        $this->mark_source_success($job, 'gsc');
+        return true;
+    }
+
+    private function process_index(&$job, $name) {
+        if (!$this->index) { return true; }
+        if (!$this->google->is_connected()) { $job['sources']['index_inspection'] = 'not_connected'; return true; }
+        switch ($name) {
+            case 'index_sync':
+                if (empty($job['inspect_limit'])) { return true; }
+                $result = $this->index->sync_queue(true, true);
+                if (is_wp_error($result)) { return $result; }
+                if (!empty($result['notes'])) { foreach ($result['notes'] as $n) { if (count($job['notes']) < 60) { $job['notes'][] = 'index_sync: ' . $n; } } }
+                return true;
+            case 'index_inspect':
+                if (empty($job['inspect_limit'])) { return true; }
+                $left = (int) $job['inspect_limit'] - (int) $job['inspect_done'];
+                if ($left <= 0) { return true; }
+                $result = $this->index->process_batch(min(15, $left), 7, 25, false);
+                if (is_wp_error($result)) { return $result; }
+                $job['inspect_done'] += (int) $result['processed'];
+                if (!empty($result['fatal']) || !empty($result['quota_hit'])) {
+                    $job['notes'][] = 'index_inspect: ' . (isset($result['message']) ? $result['message'] : 'سهمیه یا خطا؛ بررسی متوقف شد.');
+                    return true;
+                }
+                if ($result['processed'] === 0 || $result['pending'] === 0 || (int) $job['inspect_done'] >= (int) $job['inspect_limit']) { return true; }
+                return 'بررسی ایندکس URLها: ' . (int) $job['inspect_done'] . ' از حداکثر ' . (int) $job['inspect_limit'] . ' (باقی‌مانده بررسی‌نشده: ' . (int) $result['pending'] . ')';
+            case 'index_report': return $this->write_index_report($job);
+            case 'cwv_report': return $this->write_cwv_report($job);
+            case 'https_report':
+                $data = $this->index->https_report();
+                $rows = array();
+                $flat = array(
+                    'homepage_is_https' => $data['homepage_is_https'] ? 'yes' : 'no',
+                    'https_homepage_ok' => !empty($data['https_homepage']['ok']) ? 'yes' : 'no',
+                    'https_homepage_error' => isset($data['https_homepage']['error']) ? $data['https_homepage']['error'] : '',
+                    'http_to_https_redirect_ok' => isset($data['http_to_https_redirect']['ok']) ? ($data['http_to_https_redirect']['ok'] ? 'yes' : 'no') : 'unknown',
+                    'http_redirect_status_code' => isset($data['http_to_https_redirect']['status_code']) ? $data['http_to_https_redirect']['status_code'] : '',
+                    'hsts_header' => $data['hsts_header'] ? $data['hsts_header'] : '',
+                );
+                foreach ($data['from_inspected_urls'] as $k => $v) { $flat[$k] = $v; }
+                foreach ($flat as $k => $v) { $rows[] = array('check' => $k, 'value' => $v); }
+                if (!$this->write_csv($job['dir'] . '/https_status.csv', array('check', 'value'), $rows, true)) { return new WP_Error('eacm_https_write', 'نوشتن فایل HTTPS ناموفق بود.'); }
+                $job['files']['https_status.csv'] = count($rows);
+                return true;
+        }
+        return true;
+    }
+
+    private function write_index_report(&$job) {
+        $cols = array('url', 'source', 'in_sitemap', 'verdict', 'coverage_state', 'page_fetch_state', 'robots_txt_state', 'indexing_state', 'google_canonical', 'user_canonical', 'last_crawl_time', 'crawled_as', 'sitemaps', 'mobile_verdict', 'amp_verdict', 'rich_verdict', 'rich_errors', 'rich_warnings', 'inspected_at', 'error');
+        $path = $job['dir'] . '/index_status_urls.csv';
+        if (!$this->write_csv($path, $cols, array(), true)) { return new WP_Error('eacm_index_write', 'نوشتن فایل وضعیت ایندکس ناموفق بود.'); }
+        $offset = 0; $total = 0;
+        do {
+            $rows = $this->index->export_rows($offset, 2000);
+            if (!$rows) { break; }
+            if (!$this->append_rows($path, $rows, $cols, array())) { return new WP_Error('eacm_index_write', 'نوشتن فایل وضعیت ایندکس ناموفق بود.'); }
+            $offset += count($rows); $total += count($rows);
+        } while (count($rows) === 2000 && $offset < 60000);
+        $job['files']['index_status_urls.csv'] = $total;
+
+        $summary = $this->index->summary(10);
+        $state_rows = array();
+        foreach ($summary['by_coverage_state'] as $r) { $state_rows[] = array('coverage_state' => $r['coverage_state'], 'label_fa' => $r['label_fa'], 'verdict' => $r['verdict'], 'count' => $r['count'], 'percent' => $r['percent'], 'sample_urls' => isset($r['sample_urls']) ? implode(' | ', $r['sample_urls']) : ''); }
+        $this->write_csv($job['dir'] . '/index_status_summary.csv', array('coverage_state', 'label_fa', 'verdict', 'count', 'percent', 'sample_urls'), $state_rows, true);
+        $job['files']['index_status_summary.csv'] = count($state_rows);
+
+        $rich = isset($summary['rich_results']) ? $summary['rich_results'] : array('types' => array());
+        $rich_rows = array();
+        foreach ($rich['types'] as $t) {
+            if (empty($t['issues'])) { $rich_rows[] = array('rich_type' => $t['type'], 'urls' => $t['urls'], 'items' => $t['items'], 'valid_items' => $t['valid_items'], 'items_with_errors' => $t['items_with_errors'], 'items_with_warnings' => $t['items_with_warnings'], 'issue_severity' => '', 'issue_message' => '', 'issue_items' => ''); continue; }
+            foreach ($t['issues'] as $i) { $rich_rows[] = array('rich_type' => $t['type'], 'urls' => $t['urls'], 'items' => $t['items'], 'valid_items' => $t['valid_items'], 'items_with_errors' => $t['items_with_errors'], 'items_with_warnings' => $t['items_with_warnings'], 'issue_severity' => $i['severity'], 'issue_message' => $i['message'], 'issue_items' => $i['items']); }
+        }
+        $this->write_csv($job['dir'] . '/rich_results_summary.csv', array('rich_type', 'urls', 'items', 'valid_items', 'items_with_errors', 'items_with_warnings', 'issue_severity', 'issue_message', 'issue_items'), $rich_rows, true);
+        $job['files']['rich_results_summary.csv'] = count($rich_rows);
+        $job['index_summary'] = array('queue' => $summary['queue'], 'indexed_vs_not' => isset($summary['indexed_vs_not']) ? $summary['indexed_vs_not'] : array());
+        if (!empty($summary['queue']['never_inspected'])) { $job['notes'][] = 'index: ' . $summary['queue']['never_inspected'] . ' URL هنوز بررسی نشده است؛ آمار ایندکس فقط URLهای بررسی‌شده را پوشش می‌دهد.'; }
+        $job['sources']['index_inspection'] = $summary['queue']['inspected_ok'] > 0 ? 'success' : 'no_data';
+        return true;
+    }
+
+    private function write_cwv_report(&$job) {
+        if (!EACM_Security::secret('google_api_key_enc')) { $job['sources']['core_web_vitals'] = 'not_configured'; $job['notes'][] = 'cwv: Google API Key ذخیره نشده؛ بخش Core Web Vitals رد شد.'; return true; }
+        $data = $this->index->cwv_report(true, 15);
+        if (is_wp_error($data)) { $job['sources']['core_web_vitals'] = 'error'; return $data; }
+        $cols = array('target', 'scope', 'form_factor', 'cwv_status', 'clicks', 'LCP_p75_ms', 'LCP_status', 'INP_p75_ms', 'INP_status', 'CLS_p75', 'CLS_status', 'FCP_p75_ms', 'TTFB_p75_ms', 'LCP_good_pct', 'INP_good_pct', 'CLS_good_pct');
+        $rows = array();
+        $add = function($r, $scope, $clicks) use (&$rows) {
+            $m = isset($r['metrics']) ? $r['metrics'] : array();
+            $g = function($name, $k) use ($m) { return isset($m[$name][$k]) ? $m[$name][$k] : ''; };
+            $rows[] = array('target' => $r['target'], 'scope' => $scope, 'form_factor' => $r['form_factor'], 'cwv_status' => $r['cwv_status'], 'clicks' => $clicks,
+                'LCP_p75_ms' => $g('LCP', 'p75'), 'LCP_status' => $g('LCP', 'status'), 'INP_p75_ms' => $g('INP', 'p75'), 'INP_status' => $g('INP', 'status'), 'CLS_p75' => $g('CLS', 'p75'), 'CLS_status' => $g('CLS', 'status'),
+                'FCP_p75_ms' => $g('FCP', 'p75'), 'TTFB_p75_ms' => $g('TTFB', 'p75'), 'LCP_good_pct' => $g('LCP', 'good_pct'), 'INP_good_pct' => $g('INP', 'good_pct'), 'CLS_good_pct' => $g('CLS', 'good_pct'));
+        };
+        foreach ($data['origin_results'] as $r) { $add($r, 'origin', ''); }
+        foreach ($data['pages'] as $r) { $add($r, 'page', isset($r['clicks']) ? $r['clicks'] : ''); }
+        if (!$this->write_csv($job['dir'] . '/core_web_vitals.csv', $cols, $rows, true)) { return new WP_Error('eacm_cwv_write', 'نوشتن فایل Core Web Vitals ناموفق بود.'); }
+        $job['files']['core_web_vitals.csv'] = count($rows);
+        $job['sources']['core_web_vitals'] = 'success';
         return true;
     }
 
@@ -449,13 +608,11 @@ class EACM_Exporter {
         $headers = array_merge($dimensions, $metrics);
         if (!file_exists($path) && !$this->write_csv($path, $headers, array(), true)) { return false; }
         if (!$rows) { return true; }
-        $filesystem = $this->filesystem();
-        if (!$filesystem) { return false; }
-        $existing = $filesystem->get_contents($path);
-        if (false === $existing) { return false; }
+        // filesystem() guarantees the Direct method, so a real append is safe and avoids re-reading large files.
+        if (!$this->filesystem()) { return false; }
         $append = $this->csv_to_string($headers, $rows, false);
         if (false === $append) { return false; }
-        return $this->write_file($path, $existing . $append);
+        return false !== file_put_contents($path, $append, FILE_APPEND | LOCK_EX);
     }
 
     private function write_csv($path, $headers, $rows, $overwrite = false) {
@@ -489,6 +646,7 @@ class EACM_Exporter {
             'report_period' => array('from' => $job['from'], 'to_requested' => $job['to'], 'timezone' => isset($job['timezone']) ? $job['timezone'] : wp_timezone_string(), 'days_requested' => $job['days']),
             'generated_at' => current_time('mysql'), 'sources' => $job['sources'], 'file_rows' => $job['files'],
             'errors_count' => $job['error_count'], 'notes' => $job['notes'],
+            'index_summary' => isset($job['index_summary']) ? $job['index_summary'] : null,
         );
         if (!$this->write_json($job['dir'] . '/summary/overview.json', $overview)) { return new WP_Error('eacm_report_write', 'نوشتن فایل خلاصه گزارش ناموفق بود.'); }
         $key_metrics = array(
@@ -507,7 +665,8 @@ class EACM_Exporter {
             'gsc_daily' => $this->date_coverage($job['dir'] . '/gsc_daily.csv'),
             'woocommerce_daily' => $this->date_coverage($job['dir'] . '/orders_daily.csv'),
         );
-        $included_sections = array('seo', 'traffic', 'site_events');
+        $included_sections = array('seo', 'traffic', 'site_events', 'indexing', 'rich_results', 'https', 'sitemaps');
+        if (isset($job['sources']['core_web_vitals']) && $job['sources']['core_web_vitals'] === 'success') { $included_sections[] = 'core_web_vitals'; }
         if (isset($job['sources']['woocommerce']) && $job['sources']['woocommerce'] !== 'not_installed') { $included_sections[] = 'sales'; }
         if (!$this->write_json($job['dir'] . '/manifest.json', array('name' => get_bloginfo('name') . ' – Site Analytics Report', 'schema_version' => '1.0', 'plugin_version' => EACM_VERSION, 'period' => $overview['report_period'], 'generated_at' => $overview['generated_at'], 'included_sections' => $included_sections, 'sources' => $job['sources'], 'coverage' => $coverage, 'files' => $job['files'], 'notes' => $job['notes']))) { return new WP_Error('eacm_report_write', 'نوشتن manifest گزارش ناموفق بود.'); }
         if (!$this->write_json($job['dir'] . '/data_quality.json', array(
@@ -613,11 +772,17 @@ class EACM_Exporter {
             "7. اگر WooCommerce نصب باشد، در Sales فقط سفارش‌های processing/completed به عنوان سفارش پرداخت‌شده محاسبه شده‌اند. مبلغ سفارش شامل ارسال و مالیات است؛ فایل product_sales فروش اقلام را جدا می‌کند.\n" .
             "8. در صورت فعال بودن WooCommerce، UTM و منبع سفارش فقط برای سفارش‌هایی موجود است که بعد از نصب افزونه و ثبت کوکی انتساب ایجاد شده‌اند؛ برای سفارش‌های قدیمی ممکن است خالی باشد.\n" .
             "9. site_events_daily.csv رویدادهای محلی افزونه را دارد؛ form_submit_attempt فقط تلاش ارسال فرم است و اثبات ارسال موفق فرم نیست.\n" .
-            "10. خروجی را با تفکیک نقاط قوت، ضعف، ریسک داده، فرصت‌های سریع و برنامه اجرایی 30/60/90 روزه ارائه کن.\n";
+            "10. وضعیت ایندکس: index_status_summary.csv همان دسته‌بندی گزارش Pages سرچ کنسول است (404، Crawled - currently not indexed، Discovered - currently not indexed، Duplicate، noindex و ...). این آمار از بررسی تک‌تک URLها ساخته شده و فقط URLهای بررسی‌شده را پوشش می‌دهد؛ مقدار never_inspected در overview.json را بخوان و نتیجه را به کل سایت تعمیم قطعی نده. نمونه URL هر وضعیت در ستون sample_urls و فهرست کامل در index_status_urls.csv است.\n" .
+            "11. ریچ‌ریزالت‌ها (Product snippets و ...) در rich_results_summary.csv است و فقط URLهای بررسی‌شده را شامل می‌شود. Core Web Vitals در core_web_vitals.csv از داده واقعی کاربران (CrUX) است؛ نبود داده یعنی ترافیک کم، نه خوب یا بد بودن. HTTPS در https_status.csv و سایت‌مپ‌ها در gsc_sitemaps.csv است. gsc_search_appearance.csv و gsc_search_types_daily.csv نمایش‌های ویژه و انواع جست‌وجو (web/image/video/news/discover) را جدا می‌کنند.\n" .
+            "12. خروجی را با تفکیک نقاط قوت، ضعف، ریسک داده، فرصت‌های سریع و برنامه اجرایی 30/60/90 روزه ارائه کن.\n";
     }
 
     private function data_dictionary() {
         return array(
+            'index_status_urls.csv' => array('verdict'=>'PASS یعنی ایندکس‌شده؛ NEUTRAL یعنی حذف‌شده/ایندکس‌نشده عمدی (مثل noindex یا canonical دیگر)؛ FAIL یعنی خطا','coverage_state'=>'همان وضعیت گزارش Pages سرچ کنسول (مثل Crawled - currently not indexed، Not found (404))','page_fetch_state'=>'نتیجه دریافت صفحه توسط گوگل','robots_txt_state'=>'وضعیت robots.txt','google_canonical'=>'canonical انتخابی گوگل','user_canonical'=>'canonical اعلام‌شده در صفحه','in_sitemap'=>'1 یعنی URL در سایت‌مپ بوده','rich_errors'=>'تعداد خطاهای ریچ‌ریزالت','rich_warnings'=>'تعداد هشدارهای ریچ‌ریزالت'),
+            'index_status_summary.csv' => array('count'=>'تعداد URL بررسی‌شده در این وضعیت','percent'=>'درصد از URLهای بررسی‌شده'),
+            'rich_results_summary.csv' => array('rich_type'=>'نوع ریچ‌ریزالت مثل Product snippets یا Merchant listings','issue_items'=>'تعداد آیتم‌های دارای این مشکل'),
+            'core_web_vitals.csv' => array('LCP_p75_ms'=>'صدک ۷۵ بزرگ‌ترین نمایش محتوا (خوب ≤ 2500)','INP_p75_ms'=>'صدک ۷۵ تعامل تا نمایش بعدی (خوب ≤ 200)','CLS_p75'=>'صدک ۷۵ جابه‌جایی چیدمان (خوب ≤ 0.1)','cwv_status'=>'وضعیت کلی؛ فقط اگر LCP، INP و CLS هر سه خوب باشند good است'),
             'gsc_daily.csv' => array('date'=>'تاریخ روز','clicks'=>'کلیک گوگل','impressions'=>'نمایش در نتایج','ctr'=>'نرخ کلیک به صورت اعشاری','position'=>'میانگین رتبه؛ عدد کمتر بهتر است'),
             'ga4_daily.csv' => array('date'=>'تاریخ','sessions'=>'نشست','activeUsers'=>'کاربر فعال','newUsers'=>'کاربر جدید','screenPageViews'=>'بازدید صفحه','engagedSessions'=>'نشست درگیر','engagementRate'=>'نرخ تعامل اعشاری','bounceRate'=>'نرخ پرش اعشاری','keyEvents'=>'رویدادهای کلیدی','eventCount'=>'تعداد رویداد','averageSessionDuration'=>'میانگین مدت نشست بر حسب ثانیه'),
             'orders_daily.csv' => array('orders'=>'کل سفارش‌های ایجادشده','paid_orders'=>'سفارش‌های processing/completed','refunded_orders'=>'سفارش‌های کاملاً بازپرداخت‌شده','items_subtotal'=>'جمع قیمت اقلام پیش از تخفیف','items_total'=>'جمع اقلام پس از تخفیف؛ بدون ارسال/مالیات','discount_total'=>'تخفیف اقلام','shipping_total'=>'هزینه ارسال','tax_total'=>'مالیات','order_total'=>'کل مبلغ سفارش','refund_total'=>'کل بازپرداخت','net_received'=>'مجموع کل سفارش منهای بازپرداخت برای سفارش‌های پرداخت‌شده'),
