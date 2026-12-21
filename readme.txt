@@ -1,4 +1,4 @@
-=== Analytics Connector for MCP ===
+=== Eskandari Analytics Connector for MCP ===
 Contributors: mohammadamineskandari
 Tags: analytics, google-analytics, search-console, mcp, woocommerce
 Requires at least: 6.2
@@ -12,7 +12,7 @@ Connect Google Analytics 4, Search Console, WordPress, and optional WooCommerce 
 
 == Description ==
 
-Analytics Connector for MCP helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
+Eskandari Analytics Connector for MCP helps site administrators connect Google Analytics 4 and Google Search Console, export site reports, optionally record consent-based visitor events, and expose selected WordPress data through an authenticated MCP endpoint.
 
 * Connect Google Analytics 4 and Google Search Console using administrator-configured OAuth 2.0 credentials and read-only scopes.
 * Export analytics, search performance, and optional WooCommerce reports as ZIP, CSV, and JSON.
@@ -28,9 +28,9 @@ Visitor event tracking and attribution are disabled by default. When enabled, th
 
 == Installation ==
 
-1. Upload the `analytics-connector-for-mcp` folder to the `/wp-content/plugins/` directory, or install the ZIP through the WordPress Plugins screen.
-2. Activate Analytics Connector for MCP from the Plugins screen.
-3. Open Settings -> Analytics Connector for MCP.
+1. Upload the `eskandari-analytics-connector-for-mcp` folder to the `/wp-content/plugins/` directory, or install the ZIP through the WordPress Plugins screen.
+2. Activate Eskandari Analytics Connector for MCP from the Plugins screen.
+3. Open Settings -> Eskandari Analytics Connector for MCP.
 4. To connect Google services, enter your Google OAuth Client ID and Client Secret, save the settings, and complete the Google authorization flow.
 5. To use MCP, enable the endpoint, generate a Bearer token, and configure a compatible MCP client with the endpoint and token.
 6. To use visitor event tracking, install and configure a consent-management plugin that supports WP Consent API. Then explicitly enable the desired tracking options in the plugin settings.
@@ -102,7 +102,7 @@ The optional MCP endpoint runs on the site's own WordPress REST API. When the ad
 == Changelog ==
 
 = 1.4.0 =
-* Renamed the plugin and its text domain to Analytics Connector for MCP, without personal branding.
+* Renamed the plugin and its text domain to Eskandari Analytics Connector for MCP (eskandari-analytics-connector-for-mcp).
 * Added EACM-prefixed PHP symbols, options, transients, hooks, tables, admin slugs, asset handles, and tracking cookies.
 * Added a non-destructive migration for existing settings and event/log tables; legacy data and credentials remain in place.
 * Removed the duplicate REST namespace constant definition and guarded plugin constants against redefinition.

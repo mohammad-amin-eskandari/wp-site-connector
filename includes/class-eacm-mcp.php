@@ -2,7 +2,7 @@
 if (!defined('ABSPATH')) { exit; }
 
 /**
- * Read-mostly Model Context Protocol endpoint for Analytics Connector for MCP.
+ * Read-mostly Model Context Protocol endpoint for Eskandari Analytics Connector for MCP.
  * Uses the MCP Streamable HTTP JSON-RPC POST transport (legacy-compatible
  * protocol negotiation, no session state). All access requires a dedicated
  * bearer token created by a site administrator.
@@ -151,8 +151,8 @@ class EACM_Server {
             $result = array(
                 'protocolVersion' => $version,
                 'capabilities' => array('tools' => array('listChanged' => false), 'resources' => array('subscribe' => false, 'listChanged' => false)),
-                'serverInfo' => array('name' => 'analytics-connector-for-mcp', 'version' => EACM_VERSION),
-                'instructions' => 'Analytics Connector for MCP provides authenticated, read-mostly access to public WordPress content, GA4, Search Console (performance, URL index status per coverage state, rich results, sitemaps, HTTPS) and Core Web Vitals (CrUX), and aggregate site events. Index/rich-result figures are rebuilt from URL Inspection results and cover only inspected URLs: check search_console_index_scan(status) for progress first. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
+                'serverInfo' => array('name' => 'eskandari-analytics-connector-for-mcp', 'version' => EACM_VERSION),
+                'instructions' => 'Eskandari Analytics Connector for MCP provides authenticated, read-mostly access to public WordPress content, GA4, Search Console (performance, URL index status per coverage state, rich results, sitemaps, HTTPS) and Core Web Vitals (CrUX), and aggregate site events. Index/rich-result figures are rebuilt from URL Inspection results and cover only inspected URLs: check search_console_index_scan(status) for progress first. WooCommerce product and order tools are included only when WooCommerce is active. Customer personal data, WordPress secrets, raw options, user passwords, plugin/theme editing, arbitrary SQL, and shell execution are not exposed. Content write tools are available only when enabled by a site administrator.',
             );
             return $this->response(array('jsonrpc' => '2.0', 'id' => $id, 'result' => $result));
         }

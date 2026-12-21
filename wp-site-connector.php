@@ -1,12 +1,12 @@
 <?php
 /**
- * Plugin Name: Analytics Connector for MCP
+ * Plugin Name: Eskandari Analytics Connector for MCP
  * Description: Connect Google Analytics 4, Search Console, and WordPress data to MCP clients.
  * Version: 1.5.0
  * Author: Mohammad Amin Eskandari
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Text Domain: analytics-connector-for-mcp
+ * Text Domain: eskandari-analytics-connector-for-mcp
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -22,7 +22,7 @@ if (!defined('EACM_DB_VERSION')) { define('EACM_DB_VERSION', '1.5.0'); }
 if (!defined('EACM_REST_NS')) { define('EACM_REST_NS', 'eacm/v1'); }
 if (!defined('EACM_LEGACY_REST_NS')) { define('EACM_LEGACY_REST_NS', 'epc/v1'); }
 if (!defined('EACM_PREVIOUS_REST_NS')) { define('EACM_PREVIOUS_REST_NS', 'site-connector/v1'); }
-if (!defined('EACM_ADMIN_PAGE')) { define('EACM_ADMIN_PAGE', 'analytics-connector-for-mcp'); }
+if (!defined('EACM_ADMIN_PAGE')) { define('EACM_ADMIN_PAGE', 'eskandari-analytics-connector-for-mcp'); }
 
 final class EACM_Plugin {
     private static $instance = null;
@@ -232,7 +232,7 @@ final class EACM_Plugin {
     public function woocommerce_notice() {
         if (!current_user_can('manage_options') || class_exists('WooCommerce')) { return; }
         if (!isset($_GET['page']) || !is_scalar($_GET['page']) || sanitize_key(wp_unslash($_GET['page'])) !== EACM_ADMIN_PAGE) { return; }
-        echo '<div class="notice notice-info"><p><strong>Analytics Connector for MCP:</strong> امکانات عمومی سایت، محتوا، MCP و اتصال‌های گوگل فعال هستند؛ گزارش محصولات و سفارش‌ها فقط با نصب و فعال‌بودن WooCommerce در دسترس خواهد بود.</p></div>';
+        echo '<div class="notice notice-info"><p><strong>Eskandari Analytics Connector for MCP:</strong> امکانات عمومی سایت، محتوا، MCP و اتصال‌های گوگل فعال هستند؛ گزارش محصولات و سفارش‌ها فقط با نصب و فعال‌بودن WooCommerce در دسترس خواهد بود.</p></div>';
     }
 }
 
@@ -247,12 +247,12 @@ add_filter('wp_consent_api_registered_' . plugin_basename(__FILE__), '__return_t
 function eacm_add_privacy_policy_content() {
     if (!function_exists('wp_add_privacy_policy_content')) { return; }
 
-    $content = '<p>Analytics Connector for MCP keeps analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the visitor has allowed the statistics category through WP Consent API, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
+    $content = '<p>Eskandari Analytics Connector for MCP keeps analytics event records in this WordPress site\'s database. When event tracking is enabled by an administrator and the visitor has allowed the statistics category through WP Consent API, the plugin may record event type, date and time, page path, product ID, a random session identifier, referring domain, and UTM campaign parameters.</p>';
     $content .= '<p>The optional tracking features use the first-party cookies <code>eacm_sid</code> and <code>eacm_attribution</code>, which may remain in the visitor\'s browser for up to 30 days. If WooCommerce attribution is enabled, attribution values may also be stored as order metadata.</p>';
     $content .= '<p>Event and attribution records are stored on this site and are not sent to the plugin author. The site owner is responsible for choosing an appropriate retention period and explaining this processing to visitors.</p>';
     $content .= '<p>If an administrator configures Google Analytics 4 or Google Search Console, the plugin communicates with Google OAuth and reporting APIs. Google\'s privacy information is available at <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>';
     $content .= '<p>The MCP endpoint is disabled by default. If enabled, an external AI client holding the administrator-created Bearer token can request the site information allowed by the plugin settings.</p>';
 
-    wp_add_privacy_policy_content('Analytics Connector for MCP', wp_kses_post($content));
+    wp_add_privacy_policy_content('Eskandari Analytics Connector for MCP', wp_kses_post($content));
 }
 add_action('admin_init', 'eacm_add_privacy_policy_content');
