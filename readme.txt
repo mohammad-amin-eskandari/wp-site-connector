@@ -4,7 +4,7 @@ Tags: analytics, google-analytics, search-console, mcp, woocommerce
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -38,6 +38,9 @@ Visitor event tracking and attribution are disabled by default. When enabled, th
 WooCommerce is required only for product and order reporting and order attribution.
 
 == Changelog ==
+
+= 1.5.1 =
+* Use get_sitemap_url() instead of a hardcoded sitemap path.
 
 = 1.5.0 =
 * New: URL Inspection scan (sitemaps + Search Console pages + published content), stored locally and resumable within Google's daily quota (about 2,000 inspections per property).

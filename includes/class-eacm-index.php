@@ -302,7 +302,7 @@ class EACM_Index {
         $sm = $this->google->list_sitemaps();
         if (is_wp_error($sm)) { $notes[] = 'فهرست سایت‌مپ‌ها از Search Console دریافت نشد: ' . $sm->get_error_message(); }
         elseif (!empty($sm['sitemap'])) { foreach ($sm['sitemap'] as $item) { if (!empty($item['path'])) { $paths[] = $item['path']; } } }
-        if (!$paths) { $paths = array(home_url('/sitemap_index.xml'), home_url('/wp-sitemap.xml'), home_url('/sitemap.xml')); $notes[] = 'سایت‌مپی در Search Console ثبت نشده؛ آدرس‌های پیش‌فرض آزمایش شدند.'; }
+        if (!$paths) { $paths = array_filter(array(home_url('/sitemap_index.xml'), get_sitemap_url('index'), home_url('/sitemap.xml'))); $notes[] = 'سایت‌مپی در Search Console ثبت نشده؛ آدرس‌های پیش‌فرض آزمایش شدند.'; }
         $files_left = 60;
         foreach (array_unique($paths) as $path) { $this->read_sitemap($path, $urls, $files_left, 0, $notes); }
         $counts['sitemap'] = count($urls);
